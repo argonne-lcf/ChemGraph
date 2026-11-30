@@ -44,9 +44,10 @@ override earlier ones.
 
 For chemistry tool artifacts, relative writes use `CHEMGRAPH_LOG_DIR` through
 `chemgraph.tools.ase_core._resolve_path`; readers use `_resolve_existing_path`.
-Prefer absolute paths when crossing process boundaries. A local virtual
-`/workspace/file.xyz` maps to the configured host workspace for shell commands,
-but that mapping does not establish visibility on a remote MCP server.
+Prefer absolute paths when crossing process boundaries. When a virtual
+`/workspace` mount exists, `/workspace/file.xyz` maps to the configured host
+workspace for shell commands, but that mapping does not establish visibility on
+a remote MCP server.
 
 Select HPC execution using the existing `[execution]` configuration and installed
 extras. Do not treat a ChemGraph Parsl/Globus execution backend as a Deep Agents
