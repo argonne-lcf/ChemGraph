@@ -4,6 +4,7 @@ import os
 import shutil
 import stat
 from collections.abc import Sequence
+from contextvars import ContextVar
 from copy import deepcopy
 from pathlib import Path
 
@@ -52,6 +53,13 @@ _CLI_VIRTUAL_MODE = os.name == "nt"
 # Deep Agents' offloaded tool results and summarized history stay in checkpoint state,
 # at the same paths a checkpoint-only supervisor uses.
 _CLI_STATE_PREFIXES = ("/large_tool_results/", "/conversation_history/")
+# Set only while a real-path read opens its target, so writes never follow symlinks.
+_FOLLOW_READ_LINKS = ContextVar("chemgraph_follow_read_links", default=False)
+
+
+def _is_root_search(path):
+    """Recognize "/", "/." and "//", which mean the workspace in a virtual mount."""
+    return isinstance(path, str) and os.path.normpath(path).lstrip("/") in ("", ".")
 
 
 class _CLIWorkspaceBackend(LocalShellBackend):
@@ -67,6 +75,37 @@ class _CLIWorkspaceBackend(LocalShellBackend):
             "max_output_bytes": self._max_output_bytes,
             "environment_policy": list(DEEPAGENT_ENV_ALLOWLIST),
         }
+
+    def _resolve_path(self, key):
+        if _FOLLOW_READ_LINKS.get():
+            full = os.path.join(self.cwd, key)
+            try:
+                os.stat(full)  # Kernel lookup first: realpath can skip a broken link's "file/..".
+                return Path(os.path.realpath(full, strict=True))
+            except ValueError as exc:  # e.g. an embedded NUL; read reports OSError.
+                raise OSError(str(exc)) from exc
+        return super()._resolve_path(key)
+
+    def read(self, file_path, *args, **kwargs):
+        """Follow symlinks on read, as the virtual mount did; reads already reach any host path."""
+        if self.virtual_mode:
+            return super().read(file_path, *args, **kwargs)
+        token = _FOLLOW_READ_LINKS.set(True)
+        try:
+            return super().read(file_path, *args, **kwargs)
+        finally:
+            _FOLLOW_READ_LINKS.reset(token)
+
+    def grep(self, pattern, path=None, *args, **kwargs):
+        """Search the workspace, not the host root, for root-like paths."""
+        if not self.virtual_mode and _is_root_search(path):
+            path = None
+        return super().grep(pattern, path, *args, **kwargs)
+
+    def glob(self, pattern, path=None):
+        if not self.virtual_mode and _is_root_search(path):
+            path = None
+        return super().glob(pattern, path)
 
     def delete(self, file_path):
         """Unlink symlinks; refuse to remove the filesystem root, the workspace, or its ancestors."""
@@ -226,7 +265,8 @@ def real_path_workspace_note(backend):
         "file tools absolute paths; a relative file-tool path resolves from `/`. For `glob`, "
         f"pass the directory as `path` and a relative pattern, e.g. `glob(path=\"{root}\", "
         "pattern=\"**/*.py\")` for the project or `glob(path=\"/opt/data\", pattern=\"*.xyz\")` "
-        "elsewhere. An omitted `path`, or `path=\"/\"`, searches the workspace plus every mount.\n"
+        "elsewhere. For `glob` and `grep`, an omitted `path`, or `path=\"/\"`, searches the "
+        "workspace plus every mount.\n"
     )
 
 

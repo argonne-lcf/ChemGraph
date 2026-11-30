@@ -296,7 +296,24 @@ def test_real_path_cli_backend_guards_host_paths(monkeypatch, tmp_path):
     (results / "keep.txt").write_text("kept")
     (workspace / "latest").symlink_to(results, target_is_directory=True)
     (tmp_path / "alias").symlink_to(tmp_path / "real", target_is_directory=True)
-    backend = _normalize_backend(create_cli_workspace_backend(workspace))
+    host = create_cli_workspace_backend(workspace)
+    # Reads follow links (by the requested name's type); broken links and edits do not.
+    (workspace / "a.txt").write_text("linked")
+    (workspace / "cache").write_bytes(b"\x89PNG\r\n\x1a\n")
+    for name, target in (("link.txt", "a.txt"), ("spectrum.png", "cache"), ("broken", "a.txt/../a.txt")):
+        (workspace / name).symlink_to(target)
+    assert host.read(f"{workspace}/link.txt").file_data["content"] == "linked"
+    assert host.read(f"{workspace}/spectrum.png").file_data["encoding"] == "base64"
+    assert host.read(f"{workspace}/broken").error and host.edit(f"{workspace}/link.txt", "linked", "x").error
+    # Root-like search paths mean the workspace, never a host-wide scan.
+    from deepagents.backends.filesystem import FilesystemBackend
+    searched = []
+    monkeypatch.setattr(FilesystemBackend, "grep", lambda self, pattern, path=None, *a, **k: searched.append(path))
+    monkeypatch.setattr(FilesystemBackend, "glob", lambda self, pattern, path=None: searched.append(path))
+    for path in ("/", "/.", "//", None, f"{workspace}/sub"):
+        host.grep("x", path), host.glob("*", path)
+    assert searched == [None] * 8 + [f"{workspace}/sub"] * 2
+    backend = _normalize_backend(host)
     assert backend.delete(f"{workspace}/latest").error is None
     assert (results / "keep.txt").read_text() == "kept"
 

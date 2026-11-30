@@ -325,8 +325,8 @@ confirmation.
 On macOS and Linux the selected directory is used through its real host path:
 `--deepagent-workspace test/` makes `<absolute test>/example.py` the path for
 both file tools and the shell, and the system prompt names the workspace. For
-host paths, `read_file`, `write_file` and `edit_file` do not follow a symlink that
-is the final path component (the shell does; `ls` lists a linked directory, and
+host paths, `read_file` follows symlinks, but `write_file` and `edit_file` do not
+follow a symlink that is the final path component (the shell does; `ls` lists a linked directory, and
 `delete` removes only the link), and deleting the filesystem
 root, the workspace, or one of its ancestors is refused. That protection does not
 yet cover writable skill mounts such as `--skill` folders. Under `--dangerously-skip-approvals`, a relative mutation path such as
