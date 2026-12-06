@@ -210,11 +210,11 @@ registration, archive, or computation retry occurs.
 
 | Component | Current ownership |
 | --- | --- |
-| [SessionStore](../src/chemgraph/memory/store.py) | Conversations, sessions, usage; the audit does not open or migrate it |
-| [OperationJournal / OperationStore](../src/chemgraph/runtime/journal.py) | Decisions, operation state, descriptors, serialized results; audit reads plain records only |
-| [Scoped workspace](../src/chemgraph/runtime/context.py) and [artifact helpers](../src/chemgraph/runtime/artifacts.py) | Workspace paths, registered outputs, published copies and prepared input snapshots |
-| [JobTracker](../src/chemgraph/execution/job_tracker.py) | Backend task/Future tracking; audit does not poll or reconcile jobs |
-| [UI artifacts](../src/ui/artifacts.py) | Per-exchange file attribution, not scoped-journal checksum evidence |
+| [SessionStore](https://github.com/argonne-lcf/ChemGraph/blob/main/src/chemgraph/memory/store.py) | Conversations, sessions, usage; the audit does not open or migrate it |
+| [OperationJournal / OperationStore](https://github.com/argonne-lcf/ChemGraph/blob/main/src/chemgraph/runtime/journal.py) | Decisions, operation state, descriptors, serialized results; audit reads plain records only |
+| [Scoped workspace](https://github.com/argonne-lcf/ChemGraph/blob/main/src/chemgraph/runtime/context.py) and [artifact helpers](https://github.com/argonne-lcf/ChemGraph/blob/main/src/chemgraph/runtime/artifacts.py) | Workspace paths, registered outputs, published copies and prepared input snapshots |
+| [JobTracker](https://github.com/argonne-lcf/ChemGraph/blob/main/src/chemgraph/execution/job_tracker.py) | Backend task/Future tracking; audit does not poll or reconcile jobs |
+| [UI artifacts](https://github.com/argonne-lcf/ChemGraph/blob/main/src/ui/artifacts.py) | Per-exchange file attribution, not scoped-journal checksum evidence |
 
 Simulation tools resolve paths through ASE helpers and register scoped outputs
 for publication. Inspection follows only the resulting internal descriptors.

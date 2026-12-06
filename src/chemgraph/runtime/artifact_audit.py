@@ -12,11 +12,8 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from chemgraph.runtime.artifacts import (
     INPUTS_DIR, artifact_file, checked_path, file_identity, internal_path,
 )
-from chemgraph.runtime.journal import (
-    ABANDONED, APPROVED, BLOCKED, FINALIZED, INVOKING, PROPOSED, REJECTED, RETURNED, UNCERTAIN,
-)
+from chemgraph.runtime.journal import FINALIZED
 
-_STATES = {ABANDONED, APPROVED, BLOCKED, FINALIZED, INVOKING, PROPOSED, REJECTED, RETURNED, UNCERTAIN}
 _STATUSES = ("match", "missing", "mismatch", "invalid_path", "malformed_descriptor", "unreadable")
 
 
@@ -138,10 +135,11 @@ def _audit(entries, workspace, thread_id, include_inputs, journal=None):
         item.update({key: record[key] for key in ("id", "task_id", "tool_call_id")
                      if isinstance(record.get(key), str)})
         report["records"].append(item)
-        if (not item.get("id") or not isinstance(item["state"], str)
-                or item["state"] not in _STATES):
+        # Any other non-empty state is unfinished (including states added by
+        # later runtime layers, e.g. durable-job "submitted"), so it is skipped.
+        if not item.get("id") or not isinstance(item["state"], str) or not item["state"]:
             item["state"] = item["state"] if isinstance(item["state"], str) else None
-            issue(origin, "malformed_record", "Expected operation id and known journal state")
+            issue(origin, "malformed_record", "Expected operation id and journal state")
             continue
         if item["state"] != FINALIZED:
             item["status"] = "skipped"

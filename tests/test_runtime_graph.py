@@ -20,7 +20,6 @@ from chemgraph.runtime import (
 )
 from chemgraph.runtime import journal as journal_module
 from chemgraph.runtime.artifact_audit import audit_journal
-from chemgraph.runtime.policy import prepare
 from chemgraph.tools.ase_tools import run_ase
 from chemgraph.tools.cheminformatics_tools import smiles_to_coordinate_file
 from tests.runtime_helpers import ai, approve, make_context, run_ase_call
@@ -102,8 +101,6 @@ async def test_reviewed_energy_runs_once_with_artifacts(tmp_path, registry, monk
 @pytest.mark.asyncio
 async def test_identical_calls_are_reviewed_and_executed_separately(tmp_path):
     context = make_context(tmp_path)
-    # Stage the shared input once before exercising independent approvals.
-    prepare(context, run_ase_call())
     graph = scoped_graph([
         ai(run_ase_call("a", output="a.json"), run_ase_call("b", output="a.json")),
         AIMessage(content="Done"),

@@ -132,7 +132,16 @@ def test_thread_selection_and_unfinalized_records(sample):
     assert report["outcome"] == "verified"
     assert report["counts"]["excluded"] == report["counts"]["skipped"] == 1
     assert inspect(sample, records=[excluded, skipped])["outcome"] == "no_descriptors"
-    assert inspect(sample, records=[{**record, "state": "unknown"}])["outcome"] == "issues"
+    assert inspect(sample, records=[{**record, "state": ""}])["outcome"] == "issues"
+    assert inspect(sample, records=[{**record, "state": None}])["outcome"] == "issues"
+
+
+@pytest.mark.parametrize("state", ["submitted", "submitting", "not-yet-invented"])
+def test_states_from_other_runtime_layers_are_skipped(sample, state):
+    record = {**sample[2], "state": state}
+    report = inspect(sample, records=[record])
+    assert report["outcome"] == "no_descriptors" and not report["issues"]
+    assert report["counts"]["skipped"] == 1 and report["records"][0]["status"] == "skipped"
 
 
 def test_iterator_failure_retains_completed_findings(sample):
