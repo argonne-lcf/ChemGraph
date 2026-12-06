@@ -92,6 +92,9 @@ def test_selected_provider_ready_ignores_unrelated_credentials(clean_env, monkey
     config = _config()
     config["general"] = {"model": "gpt-4o-mini"}  # OpenAI, no key set
 
+    # Precondition: the unrelated Anthropic credential is actually detected.
+    anthropic = providers.get_provider(providers.ANTHROPIC)
+    assert providers.provider_status(anthropic, config).ready is True
     assert providers.selected_provider_ready(config) is False
 
 
