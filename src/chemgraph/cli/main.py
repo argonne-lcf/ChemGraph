@@ -31,7 +31,6 @@ from chemgraph.cli.commands import (
     ALL_WORKFLOW_TYPES,
     WORKFLOW_ALIASES,
     _anchor_skill_dirs,
-    _render_deep_agent_event,
     resolve_workflow,
     delete_session_cmd,
     initialize_agent,
@@ -46,7 +45,6 @@ from chemgraph.cli.formatting import (
     check_api_keys_status,
     console,
     create_banner,
-    format_response,
     list_models,
 )
 from chemgraph.cli.headless import (
@@ -85,6 +83,8 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
     parser : argparse.ArgumentParser
         Parser or subparser to receive query/run arguments.
     """
+    parser.add_argument("--no-preflight", action="store_true", default=argparse.SUPPRESS,
+                        help="Skip the advisory readiness report before main_agent/deep_agent startup")
     parser.add_argument(
         "-q", "--query", type=str, help="The computational chemistry query to execute"
     )
@@ -358,6 +358,8 @@ Examples:
 
     # ---- "models" subcommand ---------------------------------------------
     subparsers.add_parser("models", help="List all available LLM models.")
+
+    subparsers.add_parser("doctor", help="Check optional Globus, IRI, and ALCF prerequisites.")
 
     # ---- "ui" subcommand ---------------------------------------------------
     ui_parser = subparsers.add_parser(
@@ -774,6 +776,7 @@ def _handle_run(args: argparse.Namespace) -> None:
 
     if getattr(args, "interactive", False):
         code = interactive_mode(
+            preflight=not getattr(args, "no_preflight", False),
             **main_options,
             model=args.model,
             workflow=args.workflow,
@@ -808,6 +811,7 @@ def _handle_run(args: argparse.Namespace) -> None:
 
     if args.workflow == "main_agent":
         code = run_headless_main_agent(
+            preflight=not getattr(args, "no_preflight", False),
             **main_options, query=args.query, resume_session=args.resume,
             checkpoint_db=getattr(args, "checkpoint_db", None) or config.get("checkpoint_db"),
             output_file=args.output_file, model_name=args.model,
@@ -869,14 +873,7 @@ def _handle_run(args: argparse.Namespace) -> None:
             )
 
     on_event = trace.on_event if trace else None
-    if args.workflow == "deep_agent":
-        # Delegated tool calls are not in the printed messages; show them as events.
-        def on_event(event, payload, _trace=on_event):
-            _render_deep_agent_event(event, payload)
-            if _trace is not None:
-                _trace(event, payload)
 
-    # Initialize agent
     agent = initialize_agent(
         args.model,
         args.workflow,
@@ -897,6 +894,7 @@ def _handle_run(args: argparse.Namespace) -> None:
         deepagent_discover_skills=deepagent_discover_skills,
         deepagent_auto_approve=deepagent_auto_approve,
         approval_mode=approval_mode,
+        preflight=not getattr(args, "no_preflight", False),
     )
 
     if not agent:
@@ -921,7 +919,6 @@ def _handle_run(args: argparse.Namespace) -> None:
         trace.finish(status="completed")
 
     if result:
-        format_response(result, verbose=(args.verbose > 0))
         print_token_usage(agent, stderr=True)
 
         # Save output if requested
@@ -1011,6 +1008,11 @@ def main() -> None:
         from chemgraph.eval.cli import run_eval
 
         run_eval(args)
+
+    elif args.command == "doctor":
+        from chemgraph.cli.preflight import show_report
+
+        show_report(console=console)
 
     elif args.command == "skills":
         from chemgraph.skills.cli import run_skills

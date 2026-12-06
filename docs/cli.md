@@ -9,6 +9,7 @@ chemgraph run        Run an agent query or interactive session
 chemgraph eval       Evaluate a dataset
 chemgraph session    List, inspect, or delete saved sessions
 chemgraph models     List registered model identifiers
+chemgraph doctor     Check optional Globus, IRI, and ALCF prerequisites
 chemgraph ui         Launch the Streamlit web interface
 chemgraph dashboard  Launch the trace dashboard
 chemgraph academy    Run Academy campaigns and workers
@@ -42,6 +43,7 @@ Common options:
 | `--output-file` | Save the printed result to a file |
 | `--result-file PATH` | Write a JSON session receipt (headless `main_agent`) |
 | `--answers-file PATH` | Submit clarification answers by interrupt ID with `--resume` |
+| `--no-preflight` | Skip the advisory startup readiness report |
 | `-v`, `-vv` | INFO or DEBUG diagnostics |
 
 The recursion limit counts graph steps, including middleware and tool execution,
@@ -87,6 +89,64 @@ them after CLI logging configuration. Library use alone does not configure this.
 The legacy no-subcommand form, such as `chemgraph -q "..."`, remains supported,
 but new scripts should use `chemgraph run`.
 
+### Startup readiness
+
+Before the first `main_agent` or `deep_agent` initialization in a process,
+including a session restore or a switch to one of these workflows, the CLI
+reports Globus CLI authentication, Globus Connect Personal connection status,
+IRI skill authentication, and whether `ALCF_ACCESS_TOKEN` is set.
+The automatic report runs once per process and only when stderr is a terminal,
+so scripted and batch runs skip it. It is advisory: optional integrations do not
+prevent startup. Provider-specific credential validation still runs during
+agent initialization and use.
+Automatic reports go to stderr, separate from answers and receipts. Setup
+commands and links for Globus and IRI appear below the status table; ALCF token
+setup steps appear directly in its Details cell.
+
+Check again without constructing an agent, or use `/doctor` inside a chat:
+
+```bash
+chemgraph doctor
+chemgraph run --interactive -w main_agent --no-preflight
+```
+
+Doctor exits successfully after reporting even when setup is incomplete.
+`/doctor` also works after launching with `--no-preflight`.
+
+Run the displayed setup commands in another terminal with the same environment:
+
+```bash
+uv pip install "chemgraph[globus]"  # From a checkout: uv pip install -e ".[globus]"
+globus login
+uv pip install alcf-tokens
+alcf-tokens login iri
+```
+
+The `globus` extra installs the Globus CLI. If it is missing, Connect Personal
+is **Not checked** until the CLI is installed. IRI checks the skill's credentials;
+legacy IRI caches and ALCF inference tokens are separate. Existing credentials
+may be refreshed by the status commands, but the checks never start a login.
+Cached logins can be picked up by `/doctor`.
+
+`ALCF_ACCESS_TOKEN` is **Set** when nonblank and **Missing** otherwise; its validity
+is not checked. For ALCF inference, follow the setup steps in the table in the
+shell used to launch ChemGraph, then start or restart ChemGraph. Exporting a token
+in another terminal does not update an already running process.
+
+Globus and IRI are optional for remote workflows. Local transfers need
+[Globus Connect Personal](https://docs.globus.org/globus-connect-personal/install/),
+a separately installed application, configured and running; transfers between
+managed collections may not need it.
+On macOS/Windows, launch the application and resume transfers if paused. On
+Linux, run `./globusconnectpersonal -start` from its installation directory.
+A disconnected collection may also indicate a network problem.
+
+Checks run concurrently with three-second process timeouts and an eight-second
+report budget, plus process cleanup. Network failures, timeouts, and unsupported
+responses appear as **Unverified**, rather than an instruction to log in again.
+A ready Globus login does not establish consent or file access on every
+collection. No tokens or raw command errors are printed.
+
 ### Reasoning effort
 
 Verified Argo GPT-5.6 and Claude models accept an explicit reasoning
@@ -125,6 +185,38 @@ chemgraph run --interactive
 
 Use `/help` inside the shell to see the commands available in your release.
 Interactive sessions preserve conversation context and can be resumed later.
+
+At the query prompt, commands require `/`; plain text is sent to the agent.
+Words such as `retry`, `expand`, `help`, and `quit` are ordinary messages.
+Use `/quit`, `/exit`, or `/q` to exit. `/retry` resumes a failed `main_agent`
+checkpoint; use `/retry` to continue that session or `/new` to start fresh.
+Responses to approval and clarification prompts keep their displayed
+controls, such as `y`, `n`, and `auto` for tool reviews.
+
+Use `/new` to start a fresh conversation without restarting ChemGraph. `/clear`
+also starts a fresh conversation and clears the terminal; it no longer only
+clears the screen. Both commands take no arguments and retain your model,
+workflow, workspace, skills, approval settings, and `/auto` mode. Saved sessions,
+workspace files, artifacts, and input history are preserved. `/expand` output is
+reset, while the token total reported on exit includes earlier conversations.
+
+The shell starts at the query prompt with a compact header showing the model,
+workflow, approval mode, and workspace when configured. Choose these with CLI
+flags or change them with `/model` and `/workflow`. Answers appear as borderless
+Markdown below a dim rule. A working spinner shows elapsed time for each
+execution segment; it stops for approvals and questions and restarts afterward.
+Turn token usage and the thread/session identifier share one footer line.
+
+On supported terminals, ↑/↓ recalls top-level queries and commands across
+restarts. The latest 1,000 entries are saved in `~/.chemgraph/cli_history`,
+with owner-only permissions (`0600`) on POSIX systems. Blank inputs and
+consecutive duplicates are omitted. Approval decisions, clarification answers,
+and other nested prompt responses are not saved. History is disabled for
+non-terminal input and when Python's `readline` or its automatic-history control
+is unavailable.
+
+Tool activity is compact by default. `/expand` pages the last turn's full tool
+arguments and results; `--verbose` displays full activity as it happens.
 
 The `main_agent` workflow is a durable agent with direct skills, file/shell,
 and local chemistry tools plus optional delegation. Interactive use reviews actions by default:
@@ -413,7 +505,7 @@ replay uncertain operations. Stopping the CLI does not cancel external jobs.
 Serialize all operations on each session, including inspection; these flags
 provide no concurrent-writer coordination or session lock.
 
-See the [Hermes skill](../examples/chemgraph_hermes/skills/chemgraph-delegate/SKILL.md) for relaying these
+See the [Hermes skill](https://github.com/argonne-lcf/ChemGraph/blob/main/examples/chemgraph_hermes/skills/chemgraph-delegate/SKILL.md) for relaying these
 questions and answers through Discord.
 
 ## Saved sessions

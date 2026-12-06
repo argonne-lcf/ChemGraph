@@ -223,6 +223,7 @@ def run_headless_main_agent(*, query=None, resume_session=None, checkpoint_db=No
                 checkpointer=saver, argo_user=options.get("argo_user"),
                 verbose=options.get("verbose", False), approval_mode=options["approval_mode"],
                 _raise_configuration_errors=True,
+                preflight=options.get("preflight", True),
             )
         else:
             agent = commands.initialize_agent(
@@ -241,6 +242,7 @@ def run_headless_main_agent(*, query=None, resume_session=None, checkpoint_db=No
         if saved:
             result = commands.restore_main_agent_session(
                 session, checkpoint_runtime=runtime, interactive=False,
+                verbose=options.get("verbose", False),
             )
             if query and result is not None and result.status in {"waiting_for_user", "failed"}:
                 Console(stderr=True).print(f"Query not run: session is {result.status}.")
@@ -256,6 +258,7 @@ def run_headless_main_agent(*, query=None, resume_session=None, checkpoint_db=No
                 session, lambda: session.resume(answers),
                 progress_description="Answering main-agent questions...",
                 checkpoint_runtime=runtime, interactive=False, report_failure_usage=False,
+                verbose=options.get("verbose", False),
             )
         if query and (not saved or (result is not None and result.status == "completed")):
             # Clear restored state so a failed operation cannot report the previous result.
