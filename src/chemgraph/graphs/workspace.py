@@ -25,7 +25,7 @@ from chemgraph.skills.runtime import (
 
 
 # Bump when approval semantics change, including removal of reviewed tools.
-WORKSPACE_REVIEW_POLICY_VERSION = 4
+WORKSPACE_REVIEW_POLICY_VERSION = 5
 
 
 DEFAULT_WORKSPACE_INTERRUPT_ON = {
@@ -55,6 +55,62 @@ _CLI_VIRTUAL_MODE = os.name == "nt"
 _CLI_STATE_PREFIXES = ("/large_tool_results/", "/conversation_history/")
 # Set only while a real-path read opens its target, so writes never follow symlinks.
 _FOLLOW_READ_LINKS = ContextVar("chemgraph_follow_read_links", default=False)
+
+
+_HOST_READ_TOOLS = ("read_file", "ls", "glob", "grep")
+_CHEMGRAPH_MOUNTS = (BUNDLED_SKILLS_PATH, USER_SKILLS_PATH, EXTERNAL_SKILLS_PATH, *_CLI_STATE_PREFIXES)
+
+
+def _host_read_outside(root):
+    """Return a ``when`` predicate: true for file-tool reads that leave the workspace.
+
+    Real-path CLI file tools can reach any host path. Reads inside the workspace
+    (after symlink resolution) and in ChemGraph mounts stay free; anything else,
+    including ``/proc/self/environ`` or ``~/.ssh``, needs approval like the other
+    host-reading tools. Unparseable arguments fail closed.
+    """
+    workspace = os.path.realpath(root)
+
+    def inside(path):
+        candidate = path if path.startswith("/") else "/" + path
+        if any((os.path.normpath(candidate).rstrip("/") + "/").startswith(m) for m in _CHEMGRAPH_MOUNTS):
+            return True
+        real = os.path.realpath(candidate)
+        return real == workspace or real.startswith(workspace.rstrip(os.sep) + os.sep)
+
+    def when(request):
+        call = request.tool_call
+        args = call.get("args")
+        if not isinstance(args, dict):
+            return True
+        name = call.get("name")
+        if name in ("glob", "grep"):
+            pattern = args.get("pattern" if name == "glob" else "glob")
+            if pattern is not None and (not isinstance(pattern, str) or pattern.startswith("/")
+                                        or ".." in pattern.replace("\\", "/").split("/")):
+                return True
+            path = args.get("path")
+            if path is None or _is_root_search(path):
+                return False  # The backend searches the workspace for these.
+        else:
+            path = args.get("file_path" if name == "read_file" else "path")
+        if not isinstance(path, str) or not path or "\0" in path:
+            return True
+        return not inside(path)
+
+    return when
+
+
+def host_read_review_policy(backend):
+    """Approval entries for host reads outside a real-path CLI workspace, else empty."""
+    if not _real_path_cli(backend):
+        return {}
+    when = _host_read_outside(backend.cwd)
+    return {
+        name: {"allowed_decisions": ["approve", "reject"], "when": when,
+               "description": "Reads a host path outside the workspace."}
+        for name in _HOST_READ_TOOLS
+    }
 
 
 def _is_root_search(path):
@@ -266,7 +322,10 @@ def real_path_workspace_note(backend):
         f"pass the directory as `path` and a relative pattern, e.g. `glob(path=\"{root}\", "
         "pattern=\"**/*.py\")` for the project or `glob(path=\"/opt/data\", pattern=\"*.xyz\")` "
         "elsewhere. For `glob` and `grep`, an omitted `path`, or `path=\"/\"`, searches the "
-        "workspace plus every mount.\n"
+        "workspace plus every mount. Reading host paths outside the workspace and the "
+        "mounts needs user approval. There is no `/workspace` mount in this run: a "
+        "`/workspace/...` path from an earlier session is a real host path, not this "
+        "workspace.\n"
     )
 
 
@@ -354,6 +413,10 @@ def prepare_workspace_runtime(
     if scoped and (backend is not None or interrupt_on is not None):
         raise ValueError("Scoped graphs use checkpoint files and no approval interrupts.")
     effective_interrupt_on = resolve_workspace_interrupt_policy(tool_registry, interrupt_on)
+    if effective_interrupt_on and not scoped:
+        # Real-path CLI reads outside the workspace are reviewed like other host reads.
+        for name, policy in host_read_review_policy(backend).items():
+            effective_interrupt_on.setdefault(name, policy)
     effective_backend = _normalize_backend(
         backend if backend is not None else StateBackend()
     )

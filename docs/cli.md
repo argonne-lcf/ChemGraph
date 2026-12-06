@@ -238,7 +238,9 @@ Without `--workspace`, file tools read and write checkpoint-backed files and no
 shell is exposed. With a workspace on macOS or Linux, file tools and the shell
 use the same real host paths: the workspace is the shell's starting directory,
 file tools take absolute paths (a relative file-tool path resolves from `/`), and
-read tools can read any host file without prompting. On Windows the workspace is
+`read_file`, `ls`, `glob` and `grep` read the workspace and ChemGraph mounts freely
+but pause for review before reading any other host path (after resolving
+symlinks), such as `~/.ssh` or `/proc/self/environ`. On Windows the workspace is
 still mounted for file tools at `/workspace/`, and other absolute file-tool
 paths stay in checkpoint state. Registry tools run on the host independently of
 this backend; use absolute host paths for registry artifacts. On macOS and Linux
@@ -337,7 +339,9 @@ the model.
 CLI sessions saved with a workspace before this change used the `/workspace`
 mount and cannot be resumed on macOS or Linux; start a new session. A standalone
 Deep Agent `/resume` continues from a transcript summary, so `/workspace/...`
-paths it mentions belong to the earlier layout.
+paths it mentions belong to the earlier layout: on macOS and Linux `/workspace`
+is not a mount, and such a path names a real host path that is reviewed like any
+other path outside the workspace.
 
 Bundled `chemgraph` and `pbs-hpc` skills load automatically, followed by
 `~/.chemgraph/skills/` and the workspace's `.agents/skills/` when present.

@@ -196,7 +196,8 @@ def _create_experimental_deepagent_backend(
             Text(_safe_review_text((
                 f"The workspace agent starts its shell in {shown}. Its file tools use "
                 "real host paths: they take absolute paths (a relative path is read "
-                "from /) and can read any host file without prompting. Neither the "
+                "from /) and can reach any host file; reads outside the workspace "
+                "need approval unless approvals are disabled. Neither the "
                 "shell nor the file tools are confined to that directory. "
                 if os.name != "nt" else
                 "The workspace agent can read and modify files under "

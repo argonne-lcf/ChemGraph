@@ -266,7 +266,7 @@ def test_experimental_backend_requires_confirmation_and_filters_environment(
     panel = " ".join(capture.get().replace("│", " ").split())
     assert "[red]run" in panel  # Shown literally, not as Rich markup.
     if os.name != "nt":
-        assert "can read any host file without prompting" in panel
+        assert "reads outside the workspace need approval" in panel
         assert "a relative path is read from /" in panel
 
     from chemgraph.agent.deepagent_backend import DEEPAGENT_ENV_ALLOWLIST, create_host_shell_backend

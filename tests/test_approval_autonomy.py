@@ -539,3 +539,61 @@ def test_headless_reports_usage_once_to_stderr(headless, monkeypatch, tmp_path, 
     assert len(lines) == (0 if outcome == "init_failure" else 1)
     if lines:
         assert "12 total" in lines[0]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps the virtual /workspace mount.")
+def test_real_path_reads_outside_workspace_need_review(tmp_path):
+    from chemgraph.graphs.workspace import host_read_review_policy
+
+    workspace = tmp_path / "ws"
+    (workspace / "sub").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (workspace / "escape").symlink_to(outside)
+    policy = host_read_review_policy(create_cli_workspace_backend(workspace))
+    assert set(policy) == {"read_file", "ls", "glob", "grep"}
+
+    def reviewed(name, **args):
+        return policy[name]["when"](SimpleNamespace(tool_call={"name": name, "args": args}))
+
+    root = workspace.resolve().as_posix()
+    assert not reviewed("read_file", file_path=f"{root}/sub/a.xyz")
+    assert not reviewed("ls", path=root)
+    assert not reviewed("grep", pattern="x")  # Root-like searches cover the workspace.
+    assert not reviewed("glob", pattern="**/*.py", path="/")
+    assert not reviewed("read_file", file_path="/chemgraph-skills/chemgraph/SKILL.md")
+    assert not reviewed("read_file", file_path="/large_tool_results/abc")
+    assert reviewed("read_file", file_path="/proc/self/environ")
+    assert reviewed("read_file", file_path=f"{root}/../outside/secret.txt")
+    assert reviewed("read_file", file_path=f"{root}/escape/secret.txt")  # Symlink resolved.
+    assert reviewed("grep", pattern="API_KEY", path=str(outside))
+    assert reviewed("glob", pattern="../**/*")
+    assert reviewed("glob", pattern="/etc/*")
+    assert reviewed("ls", path="/workspace")  # Not a mount in real-path mode.
+    assert reviewed("read_file")  # Fail closed on missing arguments.
+    assert host_read_review_policy(object()) == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps the virtual /workspace mount.")
+@pytest.mark.parametrize("mode", ["review", "bypass"])
+async def test_host_read_outside_workspace_pauses_only_when_reviewed(tmp_path, model_loader, mode):
+    responses, _ = model_loader
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "inside.txt").write_text("inside")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOPSECRET")
+    root = workspace.resolve().as_posix()
+    responses.extend([call("read_file", file_path=f"{root}/inside.txt"),
+                      call("read_file", file_path=str(secret.resolve())),
+                      AIMessage(content="done")])
+    agent = ChemGraph(workflow_type="deep_agent", approval_mode=mode,
+                      deepagent_backend=create_cli_workspace_backend(workspace),
+                      deepagent_discover_skills=False, deepagent_tool_registry=ToolRegistry([]))
+    result = await MainAgentSession(agent.workflow).run("read")
+    assert result.status == ("waiting_for_user" if mode == "review" else "completed")
+    if mode == "review":
+        names = [a["name"] for i in result.interrupts for a in i.payload["action_requests"]]
+        assert names == ["read_file"]
+        assert str(secret.resolve()) in json.dumps(result.interrupts[0].payload)
