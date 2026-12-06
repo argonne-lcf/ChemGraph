@@ -10,20 +10,23 @@ import logging
 import os
 import sys
 import time
+import uuid
 from asyncio import CancelledError
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from contextlib import contextmanager
 from copy import deepcopy
 from contextvars import ContextVar
 from functools import wraps
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Callable, Dict, Optional, Sequence
 
 from rich.panel import Panel
 from rich.console import Console
 from rich.markup import escape
-from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
+from rich.text import Text
 
 from chemgraph.agent.deepagent_backend import (
     DEEPAGENT_ENV_ALLOWLIST,
@@ -48,6 +51,8 @@ from chemgraph.cli.checkpoint_runtime import (
     DEFAULT_CHECKPOINT_DB,
     CheckpointRuntime,
 )
+from chemgraph.cli.history import enable_input_history
+from chemgraph.cli.preflight import show_report, show_startup_report
 from chemgraph.models.endpoints import (
     ModelRequest,
     missing_credential_help,
@@ -62,12 +67,16 @@ from chemgraph.utils.workflow_utils import get_removed_workflow_message
 
 from chemgraph.cli.formatting import (
     console,
-    create_banner,
+    create_session_header,
+    create_interactive_help,
     action_review_summary,
     build_action_review,
     format_response,
     format_token_usage,
-    _safe_review_text,
+    StreamMessageRenderer,
+    ToolEventRenderer,
+    show_tool_output_log,
+    tool_output_log,
 )
 
 logger = logging.getLogger(__name__)
@@ -240,6 +249,7 @@ def initialize_agent(
     model_endpoint=None,
     approval_mode: ApprovalMode | None = None,
     _raise_configuration_errors: bool = False,
+    preflight: bool = True,
 ) -> Any:
     """Initialize a ChemGraph agent with progress indication.
 
@@ -364,6 +374,9 @@ def initialize_agent(
             raise
         console.print(f"[red]{escape(str(exc))}[/red]")
         return None
+
+    if preflight and workflow_type in {"main_agent", "deep_agent"}:
+        show_startup_report()
 
     backend = None
     if workspace is not None:
@@ -565,12 +578,62 @@ def _next_thread_id() -> int:
     return _thread_counter
 
 
-def print_token_usage(owner: Any, *, stderr: bool = False) -> None:
+def print_token_usage(owner: Any, *, stderr: bool = False, suffix: str | None = None) -> None:
     """Print locally collected counters without adding conversation messages."""
     usage = getattr(owner, "last_usage", None)
-    if isinstance(usage, dict):
+    if isinstance(usage, dict) or suffix:
         destination = Console(stderr=True) if stderr else console
-        destination.print(format_token_usage(usage))
+        text = format_token_usage(usage) if isinstance(usage, dict) else Text(style="dim")
+        if suffix:
+            text.append((" · " if text else "") + suffix)
+        destination.print(text)
+
+
+def _print_interactive_usage(owner: Any) -> None:
+    usage = getattr(owner, "last_usage", None)
+    thread_id = getattr(owner, "thread_id", None)
+    if thread_id is None and isinstance(usage, dict):
+        thread_id = usage.get("thread_id")
+    session_id = getattr(owner, "session_id", None)
+    suffix = f"thread {thread_id}" if thread_id is not None else (
+        f"session {session_id}" if session_id else None
+    )
+    print_token_usage(owner, suffix=suffix)
+
+
+@contextmanager
+def _working_progress(description: str = "Working…"):
+    """Show elapsed time for one execution segment, outside user prompts."""
+    original_stdout, original_stderr = sys.stdout, sys.stderr
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        TimeElapsedColumn(),
+        TextColumn("· Ctrl-C to interrupt", style="dim"),
+        console=console,
+        transient=True,
+    ) as progress:
+        progress.add_task(description, total=None)
+        # StreamHandlers retain the streams from their creation, bypassing
+        # Rich's live redirection unless we temporarily update them too.
+        redirected = {}
+        try:
+            loggers = [logging.getLogger(), *list(logging.Logger.manager.loggerDict.values())]
+            for owner in loggers:
+                if not isinstance(owner, logging.Logger):
+                    continue
+                for handler in owner.handlers:
+                    if not isinstance(handler, logging.StreamHandler) or handler in redirected:
+                        continue
+                    for original, live in ((original_stdout, sys.stdout), (original_stderr, sys.stderr)):
+                        if handler.stream is original and live is not original:
+                            redirected[handler] = original
+                            handler.setStream(live)
+                            break
+            yield
+        finally:
+            for handler, original in redirected.items():
+                handler.setStream(original)
 
 
 def _report_failed_usage(operation):
@@ -633,7 +696,7 @@ def run_query(
     *,
     usage_stderr: bool = False,
 ) -> Any:
-    """Execute a query with the agent.
+    """Execute a query and display its streamed activity and remaining response.
 
     When the graph pauses for human input (``HumanInputRequired``), the
     spinner is stopped, the question is shown in a Rich panel, and the
@@ -661,12 +724,28 @@ def run_query(
     Any
         Agent result, resumed graph result, or ``None`` on failure.
     """
+    if thread_id is None:
+        thread_id = _next_thread_id()
+    renderer = StreamMessageRenderer(console, verbose=verbose)
+    previous = getattr(agent, "message_renderer", None)
+    renderer.begin_turn()
+    agent.message_renderer = renderer.render
+    try:
+        with _tool_activity(agent, verbose=verbose):
+            result = _run_query(agent, query, thread_id, verbose, resume_from, renderer)
+            if result:
+                renderer.hand_off(result)
+                format_response(result, verbose=verbose, exclude=renderer.excludes)
+            return result
+    finally:
+        renderer.finish()
+        agent.message_renderer = previous
+
+
+def _run_query(agent, query, thread_id, verbose, resume_from, renderer):
     from langgraph.errors import GraphInterrupt
     from langgraph.types import Command
     from chemgraph.agent.llm_agent import HumanInputRequired
-
-    if thread_id is None:
-        thread_id = _next_thread_id()
 
     if verbose:
         console.print(f"[blue]Executing query:[/blue] {query}")
@@ -679,29 +758,19 @@ def run_query(
     interrupt_count = 0
 
     # --- First invocation: run the full agent.run() ---
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        console=console,
-        transient=True,
-    ) as progress:
-        task = progress.add_task("Processing query...", total=None)
-        try:
+    try:
+        with _working_progress():
             result = run_async_callable(
                 lambda: agent.run(query, config=config, resume_from=resume_from)
             )
-            progress.update(task, description="[green]Query completed!")
-            time.sleep(0.3)
-            return result
-        except HumanInputRequired as hir:
-            progress.update(task, description="[yellow]Agent needs your input")
-            time.sleep(0.2)
-            pending_interrupts = hir.interrupts
-            config = hir.resume_config or config
-        except Exception as e:
-            progress.update(task, description="[red]Query failed!")
-            console.print(f"[red]Error processing query: {e}[/red]")
-            return None
+        return result
+    except HumanInputRequired as hir:
+        pending_interrupts = hir.interrupts
+        config = hir.resume_config or config
+    except Exception as e:
+        renderer.flush()
+        console.print(f"[red]Error processing query: {e}[/red]")
+        return None
 
     # --- Interrupt-resume loop ---
     # The spinner's `with` block has exited, so the terminal is free
@@ -724,6 +793,7 @@ def run_query(
                 )
                 return None
 
+        renderer.flush()  # Prose before a question belongs above the prompt.
         try:
             answers = [
                 _prompt_for_interrupt(pending.payload)
@@ -773,11 +843,10 @@ def run_query(
                             normalize_interrupts(s["__interrupt__"])
                         )
                     if "messages" in s and s["messages"] != prev_msgs:
-                        new_message = s["messages"][-1]
                         try:
-                            new_message.pretty_print()
+                            renderer.render(s["messages"])
                         except Exception:
-                            pass
+                            logger.debug("Could not display a message.", exc_info=True)
                         prev_msgs = s["messages"]
                     last_st = s
             except GraphInterrupt as exc:
@@ -809,7 +878,8 @@ def run_query(
             return await agent.afinalize_completed_run(last_st, resume_config, query)
 
         try:
-            result = run_async_callable(_resume_stream)
+            with _working_progress():
+                result = run_async_callable(_resume_stream)
 
             if result is None:
                 console.print("[red]Resume produced no output.[/red]")
@@ -844,32 +914,45 @@ def create_main_agent_session(
         recursion_limit=agent.recursion_limit,
         session_store=agent.session_store,
         session_metadata=metadata,
-        on_event=_render_main_agent_event,
     )
 
 
-def _render_main_agent_event(event: str, payload: dict[str, Any]) -> None:
-    """Render direct and delegated tool activity during interactive execution."""
-    if event != "tool_call_started":
+def make_tool_event_renderer(*, verbose: bool = False, subagents_only: bool = False):
+    """Return a fresh tool-event renderer; ``subagents_only`` for Deep Agent runs."""
+    return ToolEventRenderer(console, verbose=verbose, subagents_only=subagents_only)
+
+
+@contextmanager
+def _tool_activity(owner: Any, *, verbose: bool, session: bool = False):
+    """Own callback display and the output log for one CLI operation, including resumes."""
+    from chemgraph.agent.events import _AstreamEventCallback
+    from chemgraph.agent.usage import add_callbacks
+
+    tool_output_log.start_turn()
+    config = getattr(owner, "config", None)
+    if (session and not isinstance(config, dict)) or (
+        not session and getattr(owner, "workflow_type", None) != "deep_agent"
+    ):
+        yield
         return
-    subagent_name = payload.get("subagent_name")
-    tool_name = payload.get("tool_name") or "unknown"
-    arguments = payload.get("arguments", "")
-    reason = payload.get("reason")
-    # One print keeps a reason with its call when parallel tools start together.
-    console.print(
-        (f"[dim]Subagent[/dim] [bold cyan]{escape(str(subagent_name))}[/bold cyan] "
-         if subagent_name else "[bold cyan]main_agent[/bold cyan] ")
-        + f"[dim]→[/dim] [bold]{escape(str(tool_name))}[/bold]"
-        f"({escape(str(arguments))})"
-        + (f"\n[dim]  ↳ {escape(_safe_review_text(str(reason)))}[/dim]" if reason else "")
-    )
-
-
-def _render_deep_agent_event(event: str, payload: dict[str, Any]) -> None:
-    """Render delegated tool activity; direct calls are already printed as messages."""
-    if payload.get("subagent_name"):
-        _render_main_agent_event(event, payload)
+    renderer = make_tool_event_renderer(verbose=verbose, subagents_only=not session)
+    previous = getattr(owner, "on_event", None)
+    if session:
+        owner.config = add_callbacks(config, [_AstreamEventCallback(renderer, owner.thread_id)])
+    else:
+        def on_event(event, payload):
+            renderer(event, payload)
+            if previous is not None:
+                previous(event, payload)
+        owner.on_event = on_event
+    try:
+        yield
+    finally:
+        renderer.finish()
+        if session:
+            owner.config = config
+        else:
+            owner.on_event = previous
 
 
 def _clear_pending_review_input() -> None:
@@ -1030,76 +1113,73 @@ def _run_main_agent_operation(
     interactive: bool = True,
     report_failure_usage: bool = True,
     restored: bool = False,
+    verbose: bool = False,
 ) -> Any:
     """Run one operation; headless callers own printing when reporting is disabled.
 
     With ``restored``, the first interrupts came from a checkpoint and are always asked.
     """
-    from chemgraph.agent.main_session import IncompatibleCheckpointError
-
-    try:
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            console=console,
-            transient=True,
-        ) as progress:
-            progress.add_task(progress_description, total=None)
-            result = (
-                checkpoint_runtime.run(operation)
-                if checkpoint_runtime is not None
-                else run_async_callable(operation)
-            )
-    except IncompatibleCheckpointError as exc:
-        if not interactive:
-            raise
-        console.print(f"[red]{escape(str(exc))}[/red]")
-        return None
-    except Exception as exc:
-        console.print(f"[red]Error processing main-agent session: {exc}[/red]")
-        _main_agent_failure_hint(session)
-        return None
-
-    interrupt_count = 0
-    while interactive and result.status == "waiting_for_user" and result.interrupts:
-        interrupt_count += sum(
-            not _is_tool_review(pending.payload) for pending in result.interrupts
-        )
-        if interrupt_count > 10:
-            console.print(
-                "[red]Exceeded maximum number of nested clarifications.[/red]"
-            )
-            return None
+    with _tool_activity(session, verbose=verbose, session=True):
+        from chemgraph.agent.main_session import IncompatibleCheckpointError
 
         try:
-            answers: Any
-            if len(result.interrupts) == 1:
-                pending = result.interrupts[0]
-                answers = _prompt_for_interrupt(pending.payload, restored=restored)
-            else:
-                if any(not pending.id for pending in result.interrupts):
-                    raise ValueError("Multiple pending interrupts require stable IDs.")
-                answers = {}
-                for pending in result.interrupts:
-                    answers[pending.id] = _prompt_for_interrupt(
-                        pending.payload, restored=restored,
-                    )
-            restored = False
-
-            result = (
-                checkpoint_runtime.run(lambda: session.resume(answers))
-                if checkpoint_runtime is not None
-                else run_async_callable(lambda: session.resume(answers))
-            )
+            with _working_progress(progress_description):
+                result = (
+                    checkpoint_runtime.run(operation)
+                    if checkpoint_runtime is not None
+                    else run_async_callable(operation)
+                )
         except IncompatibleCheckpointError as exc:
+            if not interactive:
+                raise
             console.print(f"[red]{escape(str(exc))}[/red]")
             return None
         except Exception as exc:
-            console.print(f"[red]Error resuming main-agent session: {exc}[/red]")
+            console.print(f"[red]Error processing main-agent session: {exc}[/red]")
             _main_agent_failure_hint(session)
             return None
 
-    return result
+        interrupt_count = 0
+        while interactive and result.status == "waiting_for_user" and result.interrupts:
+            interrupt_count += sum(
+                not _is_tool_review(pending.payload) for pending in result.interrupts
+            )
+            if interrupt_count > 10:
+                console.print(
+                    "[red]Exceeded maximum number of nested clarifications.[/red]"
+                )
+                return None
+
+            try:
+                answers: Any
+                if len(result.interrupts) == 1:
+                    pending = result.interrupts[0]
+                    answers = _prompt_for_interrupt(pending.payload, restored=restored)
+                else:
+                    if any(not pending.id for pending in result.interrupts):
+                        raise ValueError("Multiple pending interrupts require stable IDs.")
+                    answers = {}
+                    for pending in result.interrupts:
+                        answers[pending.id] = _prompt_for_interrupt(
+                            pending.payload, restored=restored,
+                        )
+                restored = False
+
+                with _working_progress(progress_description):
+                    result = (
+                        checkpoint_runtime.run(lambda: session.resume(answers))
+                        if checkpoint_runtime is not None
+                        else run_async_callable(lambda: session.resume(answers))
+                    )
+            except IncompatibleCheckpointError as exc:
+                console.print(f"[red]{escape(str(exc))}[/red]")
+                return None
+            except Exception as exc:
+                console.print(f"[red]Error resuming main-agent session: {exc}[/red]")
+                _main_agent_failure_hint(session)
+                return None
+
+        return result
 
 
 def run_main_agent_query(
@@ -1117,7 +1197,8 @@ def run_main_agent_query(
     return _run_main_agent_operation(
         session,
         lambda: session.run(query),
-        progress_description="Processing main-agent turn...",
+        progress_description="Working…",
+        verbose=verbose,
         checkpoint_runtime=checkpoint_runtime,
         interactive=interactive,
         report_failure_usage=interactive,
@@ -1136,6 +1217,7 @@ def retry_main_agent_session(
         session,
         session.retry,
         progress_description="Retrying main-agent operation...",
+        verbose=verbose,
         checkpoint_runtime=checkpoint_runtime,
     )
 
@@ -1145,6 +1227,7 @@ def restore_main_agent_session(
     *,
     checkpoint_runtime: CheckpointRuntime | None = None,
     interactive: bool = True,
+    verbose: bool = False,
 ) -> Any:
     """Restore one durable thread and immediately resolve pending interrupts."""
     return _run_main_agent_operation(
@@ -1155,6 +1238,7 @@ def restore_main_agent_session(
         interactive=interactive,
         report_failure_usage=interactive,
         restored=True,
+        verbose=verbose,
     )
 
 
@@ -1370,24 +1454,17 @@ _INTERACTIVE_COMMANDS = {
     "auto",
     "clear",
     "config",
+    "doctor",
+    "expand",
     "help",
     "history",
     "model",
+    "new",
     "quit",
     "resume",
     "retry",
     "show",
     "workflow",
-}
-_INTERACTIVE_BARE_ALIASES = {
-    "clear": "clear",
-    "config": "config",
-    "exit": "quit",
-    "help": "help",
-    "history": "history",
-    "q": "quit",
-    "quit": "quit",
-    "retry": "retry",
 }
 _INTERACTIVE_SLASH_ALIASES = {
     "exit": "quit",
@@ -1396,11 +1473,8 @@ _INTERACTIVE_SLASH_ALIASES = {
 
 
 def _parse_interactive_input(query: str) -> tuple[str, str] | None:
-    """Return a canonical interactive command and its argument, if any."""
+    """Parse explicit slash commands; leave plain text for the agent."""
     stripped = query.strip()
-    bare_command = _INTERACTIVE_BARE_ALIASES.get(stripped.lower())
-    if bare_command is not None:
-        return bare_command, ""
     if not stripped.startswith("/"):
         return None
 
@@ -1436,7 +1510,7 @@ def validate_main_agent_approval(config, approval_mode):
 
 def _initialize_saved_main_agent(config, *, return_option, checkpointer, argo_user=None, verbose=False,
                                  model_name=None, reasoning_effort=None, approval_mode="review",
-                                 _raise_configuration_errors=False):
+                                 _raise_configuration_errors=False, preflight=True):
     from chemgraph.agent.configuration import restoration_arguments
 
     validate_main_agent_approval(config, approval_mode)
@@ -1452,7 +1526,7 @@ def _initialize_saved_main_agent(config, *, return_option, checkpointer, argo_us
         options.pop("structured_output"), return_option,
         options.pop("generate_report"), options.pop("recursion_limit"),
         checkpointer=checkpointer, argo_user=argo_user, verbose=verbose,
-        _raise_configuration_errors=_raise_configuration_errors, **options,
+        _raise_configuration_errors=_raise_configuration_errors, preflight=preflight, **options,
     )
 
 
@@ -1476,20 +1550,26 @@ def _print_main_agent_restore_configuration(thread_id, config):
     console.print(table)
 
 
-def _interactive_auto_mode(operation):
-    """Give each interactive session its own auto-mode switch, starting off."""
+_record_input: ContextVar[Callable[[str], None]] = ContextVar("record_cli_input")
+
+
+def _interactive_session(operation):
+    """Scope auto approvals and explicit input history to one REPL session."""
     @wraps(operation)
     def run(*args, **kwargs):
-        token = _review_auto_mode.set(_AutoMode())
-        try:
-            return operation(*args, **kwargs)
-        finally:
-            _review_auto_mode.reset(token)
+        with enable_input_history() as record_input:
+            token = _review_auto_mode.set(_AutoMode())
+            history_token = _record_input.set(record_input)
+            try:
+                return operation(*args, **kwargs)
+            finally:
+                _record_input.reset(history_token)
+                _review_auto_mode.reset(token)
     return run
 
 
 @_report_session_usage
-@_interactive_auto_mode
+@_interactive_session
 def interactive_mode(
     model: str = "gpt-4o-mini",
     workflow: str = "single_agent",
@@ -1523,6 +1603,7 @@ def interactive_mode(
     configuration_id: str | None = None,
     approval_mode: ApprovalMode | None = None,
     reasoning_effort: str | None = None,
+    preflight: bool = True,
 ) -> int | None:
     """Start interactive REPL mode for ChemGraph CLI.
 
@@ -1576,16 +1657,7 @@ def interactive_mode(
     reasoning_effort : str, optional
         Reasoning effort for models with verified support.
     """
-    console.print(create_banner())
-    console.print("[bold green]Welcome to ChemGraph Interactive Mode![/bold green]")
-    console.print(
-        "Type your queries and get AI-powered computational chemistry insights."
-    )
-    console.print(
-        "[dim]Type '/quit' to exit or '/help' for commands. Exact bare "
-        "aliases such as 'quit' and 'help' also work.[/dim]\n"
-    )
-
+    workflow = resolve_workflow(workflow)
     try:
         approval_mode = normalize_approval_mode(
             resolve_workflow(workflow), approval_mode, deepagent_auto_approve=deepagent_auto_approve,
@@ -1675,16 +1747,6 @@ def interactive_mode(
         except (TypeError, ValueError, RuntimeError, OSError) as exc:
             console.print(f"[red]{escape(str(exc))}[/red]")
             return
-        # Allow the user to override model/workflow at startup.
-        if approval_mode == "review":
-            model = Prompt.ask(
-                "Select model (or type a custom model ID)", default=model
-            )
-            workflow = Prompt.ask(
-                "Select workflow",
-                choices=ALL_WORKFLOW_TYPES,
-                default=resolve_workflow(workflow),
-            )
 
     if workflow == "main_agent":
         checkpoint_runtime = CheckpointRuntime()
@@ -1706,6 +1768,7 @@ def interactive_mode(
                 argo_user=argo_user, verbose=verbose, model_name=selected_model,
                 reasoning_effort=selected_reasoning,
                 approval_mode=approval_mode,
+                preflight=preflight,
             )
         return initialize_agent(
             selected_model,
@@ -1752,7 +1815,7 @@ def interactive_mode(
             terminal_tool_names=terminal_tool_names,
             **(main_options if selected_workflow == "main_agent" else {}),
             approval_mode=approval_mode,
-            on_event=_render_deep_agent_event if selected_workflow == "deep_agent" else None,
+            preflight=preflight,
         )
 
     agent = initialize_selection(model, workflow, reasoning_effort)
@@ -1787,6 +1850,7 @@ def interactive_mode(
         result = restore_main_agent_session(
             main_session,
             checkpoint_runtime=checkpoint_runtime,
+            verbose=verbose,
         )
         if result is None:
             if checkpoint_runtime is not None:
@@ -1798,11 +1862,19 @@ def interactive_mode(
             )
         elif result.assistant_response:
             format_response(result, verbose=verbose)
-            print_token_usage(main_session if main_session is not None else agent)
+            _print_interactive_usage(main_session)
 
-    console.print(
-        "[green]Ready! You can now ask computational chemistry questions.[/green]\n"
-    )
+    def print_header():
+        header_workspace = main_options["workspace"] if workflow == "main_agent" else None
+        if workflow == "deep_agent":
+            header_workspace = getattr(getattr(agent, "deepagent_backend", None), "cwd", deepagent_workspace)
+        console.print(create_session_header(
+            model, workflow, approval_mode,
+            workspace=str(header_workspace) if header_workspace is not None else None,
+            auto=auto_mode.enabled,
+        ))
+
+    print_header()
 
     while True:
         try:
@@ -1810,6 +1882,7 @@ def interactive_mode(
                 "\n[bold cyan]ChemGraph[/bold cyan]"
                 + (" [bold yellow]\\[auto][/bold yellow]" if auto_mode.enabled else "")
             )
+            _record_input.get(lambda _value: None)(query)
             auto_mode.approved = 0
             parsed_command = _parse_interactive_input(query)
 
@@ -1838,54 +1911,43 @@ def interactive_mode(
                 if argument:
                     console.print("[red]Usage: /help[/red]")
                     continue
-                console.print(
-                    Panel(
-                        """
-Available commands:
-  /quit              Exit interactive mode
-  /help              Show this help message
-  /clear             Clear screen
-  /config            Show current configuration
-  /model <name>      Change model
-  /workflow <type>   Change workflow type
-  /auto \\[on|off]     Approve tool actions without asking (this session only)
-
-Session commands:
-  /history           List recent sessions
-  /show <id>         Show a session's conversation
-  /resume <id>       Resume from a previous session
-  /retry             Retry a failed main_agent operation
-
-Exact bare aliases for commands without arguments remain supported. Commands
-with arguments require the leading slash so prompts beginning with words such
-as "show", "model", or "workflow" are sent to the agent.
-
-main_agent keeps one durable checkpointed thread. `/resume <id>` restores
-completed, interrupted, or retryable threads. Nested chemistry workers may
-pause to request input.
-
-Tool action reviews: Enter or y approves; n rejects. Type instructions
-instead to skip the displayed action and ask the agent to revise it. Each
-action in a batch is reviewed separately. Choose 3 (or type auto) to approve
-and switch on auto mode; `/auto off` brings the reviews back. Questions from
-the agent are always asked.
-
-Example queries:
-  What is the SMILES string for water?
-  Optimize the geometry of methane
-  Calculate CO2 vibrational frequencies
-  Show me the structure of caffeine
-                    """,
-                        title="Help",
-                        style="blue",
-                    )
-                )
+                console.print(create_interactive_help())
                 continue
-            elif command == "clear":
+            elif command == "expand":
                 if argument:
-                    console.print("[red]Usage: /clear[/red]")
+                    console.print("[red]Usage: /expand[/red]")
                     continue
-                console.clear()
+                show_tool_output_log()
+                continue
+            elif command in {"new", "clear"}:
+                if argument:
+                    console.print(f"[red]Usage: /{command}[/red]")
+                    continue
+                session_id = str(uuid.uuid4())
+                if workflow != "main_agent":
+                    session_id = session_id[:8]
+                new_session = (
+                    create_main_agent_session(
+                        agent, thread_id=session_id,
+                        checkpoint_db=checkpoint_db or DEFAULT_CHECKPOINT_DB,
+                    )
+                    if workflow == "main_agent" else None
+                )
+                new_thread_id = _next_thread_id() if workflow == "deep_agent" else None
+                agent._reset_session_tracking(session_id)
+                main_session = new_session
+                standalone_thread_id = new_thread_id
+                tool_output_log.start_turn()
+                if command == "clear":
+                    console.clear()
+                print_header()
+                console.print(f"[green]Started a new conversation. Session ID: {session_id}[/green]")
+                continue
+            elif command == "doctor":
+                if argument:
+                    console.print("[red]Usage: /doctor[/red]")
+                    continue
+                show_report(console=console)
                 continue
             elif command == "config":
                 if argument:
@@ -2004,6 +2066,7 @@ Example queries:
                             target_config, return_option=return_option, checkpointer=candidate_saver,
                             argo_user=argo_user, verbose=verbose,
                             approval_mode=approval_mode,
+                            preflight=preflight,
                         )
                         if candidate_agent is None:
                             raise RuntimeError("Could not recreate the stored agent.")
@@ -2015,6 +2078,7 @@ Example queries:
                         restored = restore_main_agent_session(
                             candidate_session,
                             checkpoint_runtime=candidate_runtime,
+                            verbose=verbose,
                         )
                         if restored is None:
                             raise RuntimeError("The stored thread could not be restored.")
@@ -2073,7 +2137,7 @@ Example queries:
                         )
                     elif restored.assistant_response:
                         format_response(restored, verbose=verbose)
-                        print_token_usage(main_session)
+                        _print_interactive_usage(main_session)
                     continue
                 if main_session is not None:
                     console.print(
@@ -2095,8 +2159,7 @@ Example queries:
                         **run_options,
                     )
                     if result:
-                        format_response(result, verbose=verbose)
-                        print_token_usage(main_session if main_session is not None else agent)
+                        _print_interactive_usage(main_session if main_session is not None else agent)
                 continue
             elif command == "retry":
                 if argument:
@@ -2118,8 +2181,7 @@ Example queries:
                     )
                 if result:
                     format_response(result, verbose=verbose)
-                    print_token_usage(main_session if main_session is not None else agent)
-                    console.print(f"[dim]Thread: {main_session.thread_id}[/dim]")
+                    _print_interactive_usage(main_session if main_session is not None else agent)
                 continue
             elif command == "model":
                 if not argument:
@@ -2262,12 +2324,9 @@ Example queries:
                     **run_options,
                 )
             if result:
-                format_response(result, verbose=verbose)
-                print_token_usage(main_session if main_session is not None else agent)
                 if main_session is not None:
-                    console.print(f"[dim]Thread: {main_session.thread_id}[/dim]")
-                elif hasattr(agent, "session_id") and agent.session_id:
-                    console.print(f"[dim]Session: {agent.session_id}[/dim]")
+                    format_response(result, verbose=verbose)
+                _print_interactive_usage(main_session if main_session is not None else agent)
 
         except EOFError:
             console.print("\n[yellow]Goodbye![/yellow]")

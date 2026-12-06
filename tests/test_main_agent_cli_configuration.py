@@ -10,6 +10,8 @@ def test_switches_reuse_resolved_context(monkeypatch, tmp_path, model_loader):
     original.mkdir()
     monkeypatch.setenv("CHEMGRAPH_LOG_DIR", str(original))
     agents = []
+    reports = []
+    monkeypatch.setattr(commands, "show_report", lambda **kwargs: reports.append(kwargs))
     initialize = commands.initialize_agent
 
     def record(*args, **kwargs):
@@ -18,8 +20,8 @@ def test_switches_reuse_resolved_context(monkeypatch, tmp_path, model_loader):
         agents.append(agent)
         return agent
 
-    replies = iter(["test", "main_agent", "/model test-two", "/workflow single_agent",
-                    "/workflow main_agent", "/quit"])
+    replies = iter(["/model test-two", "/workflow single_agent",
+                    "/workflow main_agent", "/doctor", "/quit"])
     def ask(*args, **kwargs):
         answer = next(replies)
         if answer.startswith("/model"):
@@ -30,12 +32,14 @@ def test_switches_reuse_resolved_context(monkeypatch, tmp_path, model_loader):
     monkeypatch.setattr(commands.Prompt, "ask", ask)
     with commands.console.capture():
         commands.interactive_mode(
-            workflow="main_agent", checkpoint_db=str(tmp_path / "checkpoints.db"),
+            model="test", workflow="main_agent", checkpoint_db=str(tmp_path / "checkpoints.db"),
             workspace=str(tmp_path), base_url="https://original.example/v1", discover_skills=False,
             subagent_names=[], tool_registry=ToolRegistry([]),
+            preflight=False,
         )
     mains = [agent.runtime_config.saved for agent in agents if agent.workflow_type == "main_agent"]
     assert [config.model_name for config in mains] == ["test", "test-two", "test-two"]
+    assert reports == [{"console": commands.console}]
     assert len({agent.session_id for agent in agents}) == len(agents)
     for config in mains:
         assert config.artifact_directory == str(original)
