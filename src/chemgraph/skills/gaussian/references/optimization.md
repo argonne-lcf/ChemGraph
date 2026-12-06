@@ -15,8 +15,8 @@ a single plain-text title line. Retain the blank lines after the route, title,
 and coordinates, including the final blank line. For a single point, replace
 `Opt` with `SP`. The resulting file should contain Link 0 settings, one route,
 title, charge/multiplicity, and the complete geometry, with no `{{...}}` left.
-See Gaussian's [input structure](https://www.conflex.co.jp/gaussian_support/input.php)
-and [molecular specification](https://www.conflex.co.jp/gaussian_support/molspec.php).
+See Gaussian's [input structure](https://gaussian.com/input/)
+and [molecular specification](https://gaussian.com/molecule/).
 
 This is a starting form, not a universal input generator:
 
@@ -28,9 +28,9 @@ This is a starting form, not a universal input generator:
 | `Opt=ModRedundant` | Preserve its separate constraint block after the molecular specification. Atom references are numbered from 1, excluding dummy atoms; reordering atoms can constrain the wrong bond. |
 | Connectivity or other read options | Retain the additional sections in the order required by the combined keywords. A misplaced blank line changes what Gaussian reads. |
 
-Basis/ECP syntax: [Gen and GenECP](https://www.conflex.co.jp/gaussian_support/gen.php).
-Freeze fields and numbering: [molecular specification](https://www.conflex.co.jp/gaussian_support/molspec.php)
-and [Geom/ModRedundant](https://www.conflex.co.jp/gaussian_support/geom.php).
+Basis/ECP syntax: [Gen and GenECP](https://gaussian.com/gen/).
+Freeze fields and numbering: [molecular specification](https://gaussian.com/molecule/)
+and [Geom/ModRedundant](https://gaussian.com/geom/).
 
 For an ordinary all-electron molecule, check charge/spin consistency:
 `N = sum(atomic numbers) - charge`; `N - (multiplicity - 1)` must be nonnegative
@@ -73,7 +73,7 @@ For a single point, require the requested method's convergence, final energy or
 property, and normal termination. For an optimization, require convergence
 evidence and termination of that stage. `Opt=Tight` makes the geometry criteria
 stricter; it is not a remedy for exceeding a step limit. See the
-[optimization documentation](https://www.conflex.co.jp/gaussian_support/opt.php).
+[optimization documentation](https://gaussian.com/opt/).
 
 Export the complete geometry associated with the converged step, recording its
 log location, atom order, and units. Gaussian's standard orientation can rotate

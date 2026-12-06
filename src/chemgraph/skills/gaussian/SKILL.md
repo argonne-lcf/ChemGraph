@@ -32,6 +32,12 @@ check `command -v g16`; if unresolved, ask for the Gaussian executable/install
 path and required initialization. Do not invent an installation path. Verify
 the executable after setup and reuse this configuration.
 
+Gaussian is licensed software: use only an installation the user is entitled
+to run. Never download, install, or copy Gaussian binaries, and keep
+checkpoints and scratch in locations other users cannot read. If `g16` is
+missing, stop and ask. If `g16` exists but fails with a permission error,
+report a likely license or Unix-group restriction instead of retrying.
+
 Resolve the run directory, CPU/memory allocation, and scratch location. Set
 `GAUSS_SCRDIR` after initialization and inspect any `%RWF` overrides. Use unique
 checkpoint/output names for independent runs. Match `%NProcShared` and `%Mem`
