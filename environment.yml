@@ -42,7 +42,7 @@ dependencies:
     - py3Dmol
     - plotly
     - langsmith==0.10.10
-    - mcp==1.28.1
+    - mcp==1.30.0
     - fastmcp==3.4.4
     - pytest-asyncio
     - grandalf==0.8
