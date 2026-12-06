@@ -41,6 +41,14 @@ def response(message=None):
       "output_tokens": 2}, False, (35, 2, 37)),
     ({"input_tokens": 35, "input_token_details": {"cache_read": 20},
       "output_tokens": 2}, True, (35, 2, 37)),
+    # OpenAI-style prompt_tokens already include cache (LiteLLM serving Claude).
+    ({"prompt_tokens": 160, "completion_tokens": 7, "total_tokens": 167,
+      "cache_read_input_tokens": 100, "cache_creation_input_tokens": 50}, False, (160, 7, 167)),
+    # Explicit null cache fields are absent, not unknown input.
+    ({"input_tokens": 10, "output_tokens": 7, "cache_read_input_tokens": None,
+      "cache_creation_input_tokens": None}, False, (10, 7, 17)),
+    ({"input_tokens": 10, "output_tokens": 7, "cache_read_input_tokens": 4,
+      "cache_creation_input_tokens": None}, False, (14, 7, 21)),
 ])
 def test_usage_normalization_preserves_unknown(raw, canonical, expected):
     counts = normalize_usage(raw, canonical=canonical)

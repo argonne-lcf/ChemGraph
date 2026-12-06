@@ -164,7 +164,7 @@ def test_missing_is_not_adapter_zero(usage, expected):
     collector = UsageCollector("s", "t", capture_evidence=True)
     model.invoke("hello", {"callbacks": [collector]})
     counts = collector.records[0]["counts"]
-    assert tuple(counts[k] for k in ("input_tokens", "output_tokens", "total_tokens")) == expected
+    assert tuple(counts.get(k) for k in ("input_tokens", "output_tokens", "total_tokens")) == expected
     assert collector.summary["partial"] is (expected[0] is None)
 
 
@@ -374,3 +374,46 @@ async def test_task_cancellation_retains_received_usage(monkeypatch):
     assert collector.summary["partial"] is True
     assert collector.records[0]["status"] == "failed"
     assert _active.get() is None
+
+
+def test_openai_compatible_cache_fields_are_not_added_to_prompt_tokens():
+    usage = {"prompt_tokens": 160, "completion_tokens": 7, "total_tokens": 167,
+             "cache_read_input_tokens": 100, "cache_creation_input_tokens": 50}
+    model, _ = client("openai", usage=usage)
+    collector = UsageCollector("s", "t")
+    model.invoke("hello", {"callbacks": [collector]})
+    counts = collector.records[0]["counts"]
+    assert (counts["input_tokens"], counts["output_tokens"], counts["total_tokens"]) == (160, 7, 167)
+    assert collector.summary["partial"] is False
+
+
+def test_anthropic_null_cache_fields_keep_input_and_total():
+    usage = {"input_tokens": 10, "output_tokens": 7,
+             "cache_creation_input_tokens": None, "cache_read_input_tokens": None}
+    model, _ = client("anthropic", usage=usage)
+    collector = UsageCollector("s", "t")
+    model.invoke("hello", {"callbacks": [collector]})
+    counts = collector.records[0]["counts"]
+    assert (counts["input_tokens"], counts["output_tokens"], counts["total_tokens"]) == (10, 7, 17)
+    assert collector.summary["partial"] is False
+
+
+def test_anthropic_stream_null_cache_fields_keep_input():
+    updates = events("anthropic")
+    updates[0]["message"]["usage"].update(cache_read_input_tokens=None,
+                                          cache_creation_input_tokens=None)
+    model, _ = client("anthropic", stream_events=updates)
+    collector = UsageCollector("s", "t")
+    list(model.stream("hello", {"callbacks": [collector]}))
+    counts = collector.records[0]["counts"]
+    assert (counts["input_tokens"], counts["output_tokens"], counts["total_tokens"]) == (10, 7, 17)
+
+
+def test_absent_usage_is_not_recorded_as_provider_capture():
+    model, _ = client("openai", usage=None)
+    collector = UsageCollector("s", "t", capture_evidence=True)
+    model.invoke("hello", {"callbacks": [collector]})
+    record = collector.records[0]
+    assert record.get("source") != "provider_raw"
+    assert not record.get("usage_evidence")
+

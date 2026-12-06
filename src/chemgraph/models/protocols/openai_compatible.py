@@ -20,7 +20,8 @@ class UsageAwareChatOpenAI(UsageCaptureMixin, ChatOpenAI):
     def _create_chat_result(self, response, generation_info=None):
         usage = response.get("usage") if isinstance(response, dict) else getattr(response, "usage", None)
         model = response.get("model") if isinstance(response, dict) else getattr(response, "model", None)
-        capture_usage(usage, provider="openai", model=model, complete=True)
+        if usage is not None:
+            capture_usage(usage, provider="openai", model=model, complete=True)
         return super()._create_chat_result(response, generation_info)
 
     def _convert_chunk_to_generation_chunk(self, chunk, default_chunk_class, base_generation_info):

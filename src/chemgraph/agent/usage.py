@@ -76,15 +76,15 @@ def normalize_usage(value: Any, *, canonical: bool = False) -> dict:
         reasoning = _count(completion_details, "reasoning_tokens")
     # Native Anthropic input_tokens excludes cache reads/writes; LangChain's
     # usage_metadata already includes them. Do not add them to canonical input.
-    if not canonical and inputs is not None and any(
-        key in usage for key in ("cache_read_input_tokens", "cache_creation_input_tokens")
-    ):
+    # OpenAI-style prompt_tokens (e.g. LiteLLM proxies serving Claude) already
+    # include cache tokens even when cache_*_input_tokens appear alongside, so
+    # only adjust input that came from input_tokens. A null cache field is
+    # treated as absent: nulls never erase known counts.
+    native_input = _count(usage, "input_tokens") is not None
+    if not canonical and native_input:
         for key in ("cache_read_input_tokens", "cache_creation_input_tokens"):
-            if key in usage:
-                count = _count(usage, key)
-                if count is None:
-                    inputs = None
-                    break
+            count = _count(usage, key)
+            if count is not None:
                 inputs += count
     if total is None and inputs is not None and outputs is not None:
         total = inputs + outputs
