@@ -1,6 +1,7 @@
 """Packaged skill protocol and broken-distribution regressions."""
 
 import asyncio
+from importlib import resources
 
 import pytest
 from deepagents.backends import FilesystemBackend
@@ -9,15 +10,32 @@ from chemgraph.skills.backend import BundledSkillsBackend
 from chemgraph.skills.runtime import prepare_skill_backend
 
 
+def _bundled_files(skill=None, suffix=""):
+    """Paths of packaged skill files, so expectations track the bundled tree."""
+    root = resources.files("chemgraph.skills")
+    found = []
+
+    def walk(node, prefix):
+        for child in node.iterdir():
+            path = f"{prefix}/{child.name}"
+            if child.is_dir():
+                walk(child, path)
+            elif child.name.endswith(suffix):
+                found.append(path)
+
+    for entry in root.iterdir():
+        if entry.is_dir() and entry.joinpath("SKILL.md").is_file():
+            if skill is None or entry.name == skill:
+                walk(entry, f"/{entry.name}")
+    return sorted(found)
+
+
 @pytest.mark.parametrize("pattern,path,expected", [
-    ("SKILL.md", "/", [f"/{name}/SKILL.md" for name in (
-        "chemgraph", "globus-transfer", "iri-hpc", "pbs-hpc",
-    )]),
+    ("SKILL.md", "/", [p for p in _bundled_files() if p.count("/") == 2
+                       and p.endswith("/SKILL.md")]),
     ("**/SKILL.md", "/chemgraph/", ["/chemgraph/SKILL.md"]),
     ("*.py", "/chemgraph/", ["/chemgraph/assets/calculate.py"]),
-    ("**/*.py", "/iri-hpc/", [
-        "/iri-hpc/scripts/iri_configure.py", "/iri-hpc/scripts/iri_submit.py",
-    ]),
+    ("**/*.py", "/iri-hpc/", _bundled_files("iri-hpc", ".py")),
     ("{calculate,iri_submit}.py", "/", [
         "/chemgraph/assets/calculate.py", "/iri-hpc/scripts/iri_submit.py",
     ]),
