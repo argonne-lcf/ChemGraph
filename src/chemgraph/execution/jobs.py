@@ -87,6 +87,9 @@ class LocalJobBackend:
         self._futures = {}
         self._active = None
         self._broken = False
+        # Serializes record read/modify/write across coroutines: dispatch yields
+        # to threads (pool shutdown), and cancel/acknowledge must not interleave.
+        self._lock = asyncio.Lock()
 
     def _directory(self, job_id):
         if not job_id or any(c not in "0123456789abcdef-" for c in job_id):
@@ -106,6 +109,10 @@ class LocalJobBackend:
         return record
 
     async def submit(self, job_id, spec):
+        async with self._lock:
+            return await self._submit(job_id, spec)
+
+    async def _submit(self, job_id, spec):
         existing = await self.lookup(job_id)
         fingerprint = digest(spec)
         if existing:
@@ -137,10 +144,17 @@ class LocalJobBackend:
         return envelope
 
     async def status(self, job_id):
+        async with self._lock:
+            return await self._status(job_id)
+
+    async def _status(self, job_id):
         record = await self.lookup(job_id)
         if record is None:
             raise KeyError(job_id)
         future = self._futures.get(job_id)
+        # Snapshot before checking the receipt: a worker that writes result.json
+        # and returns between the two checks must not be reported as unknown.
+        finished = future is None or future.done()
         if future is not None and future.done() and not future.cancelled():
             try:
                 future.result()
@@ -161,28 +175,36 @@ class LocalJobBackend:
             except (ValueError, KeyError, OSError) as exc:
                 record.update(status="unknown", error=str(exc))
         elif record["status"] in {"dispatching", "running"}:
-            if future is None or future.done():
+            if finished:
                 record["status"] = "unknown"
             else:
                 record["status"] = "running"
         return await self._save(record)
 
     async def dispatch(self, job_id):
-        record = await self.status(job_id)
+        async with self._lock:
+            return await self._dispatch(job_id)
+
+    async def _dispatch(self, job_id):
+        record = await self._status(job_id)
         if record["status"] != "queued" or record["published"] or record["cancel_requested"]:
             return record
         if self._active is not None:
-            previous = await self.status(self._active)
+            previous = await self._status(self._active)
             if previous["published"] or previous["status"] in {"unknown", "cancelled"}:
-                await self.acknowledge(self._active)
+                await self._acknowledge(self._active)
             if self._active is not None:
                 return record
         # On reopen a completed but unpublished attempt still owns the queue slot.
         for previous in await self.records():
             if previous["job_id"] == job_id or previous["published"]:
                 continue
-            state = (await self.status(previous["job_id"]))["status"]
+            state = (await self._status(previous["job_id"]))["status"]
             if state in {"dispatching", "running", "succeeded", "failed"}:
+                return record
+            # After a restart an in-flight attempt has no Future and reads as
+            # unknown; an orphaned worker that is still alive owns the slot.
+            if state == "unknown" and await self.is_live(previous["job_id"]):
                 return record
         if self._broken and self._pool is not None:
             await asyncio.to_thread(self._pool.shutdown)
@@ -207,7 +229,11 @@ class LocalJobBackend:
         return record
 
     async def acknowledge(self, job_id, *, promoted=None):
-        record = await self.status(job_id)
+        async with self._lock:
+            return await self._acknowledge(job_id, promoted=promoted)
+
+    async def _acknowledge(self, job_id, *, promoted=None):
+        record = await self._status(job_id)
         if promoted is not None:
             record.update(published=True, promoted=promoted)
             await self._save(record)
@@ -216,7 +242,13 @@ class LocalJobBackend:
             self._active = None
 
     async def cancel(self, job_id):
-        record = await self.status(job_id)
+        """Cancel a queued job. A running worker is not interrupted: the request is
+        recorded and the calculation finishes; ``close()`` waits for it."""
+        async with self._lock:
+            return await self._cancel(job_id)
+
+    async def _cancel(self, job_id):
+        record = await self._status(job_id)
         record["cancel_requested"] = True
         future = self._futures.get(job_id)
         if record["status"] == "queued" or (future is not None and future.cancel()):

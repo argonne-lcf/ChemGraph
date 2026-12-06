@@ -106,3 +106,59 @@ async def test_real_worker_writes_recoverable_completion_envelope(tmp_path, fail
         (context.workspace / output["source_path"]).write_text("corrupted")
         with pytest.raises(ValueError, match="changed"):
             await restored.fetch("a-0")
+
+
+class _FakePool:
+    """Records submissions; futures stay pending so cancellation can succeed."""
+
+    def __init__(self, shutdown_delay=0.0):
+        self.submitted, self.shutdown_delay = [], shutdown_delay
+
+    def initialize(self, **kwargs):
+        pass
+
+    def submit(self, spec):
+        from concurrent.futures import Future
+        self.submitted.append(spec.task_id)
+        return Future()
+
+    def shutdown(self):
+        import time
+        time.sleep(self.shutdown_delay)
+
+
+@pytest.mark.asyncio
+async def test_cancel_during_pool_rebuild_is_not_overwritten(tmp_path, monkeypatch):
+    import chemgraph.execution.jobs as jobs
+    fresh = _FakePool()
+    monkeypatch.setattr(jobs, "LocalBackend", lambda: fresh)
+    backend = LocalJobBackend(tmp_path)
+    await backend.submit("a-0", {"action": {"digest": "first"}})
+    backend._pool, backend._broken = _FakePool(shutdown_delay=0.3), True
+    dispatching = asyncio.create_task(backend.dispatch("a-0"))
+    await asyncio.sleep(0.05)
+    await backend.cancel("a-0")
+    await dispatching
+    record = await backend.lookup("a-0")
+    assert record["cancel_requested"] is True and record["status"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_live_orphan_after_restart_keeps_the_slot(tmp_path, monkeypatch):
+    import os
+    import chemgraph.execution.jobs as jobs
+    pool = _FakePool()
+    monkeypatch.setattr(jobs, "LocalBackend", lambda: pool)
+    first = LocalJobBackend(tmp_path)
+    record = await first.submit("a-0", {"action": {"digest": "first"}})
+    await first.submit("b-0", {"action": {"digest": "second"}})
+    record.update(status="dispatching", dispatching_at=1)
+    atomic_json(tmp_path / "a-0" / "job.json", record)
+    # The orphaned worker of a-0 is still running (this process stands in for it).
+    atomic_json(tmp_path / "a-0" / "started.json", {"pid": os.getpid()})
+    restored = LocalJobBackend(tmp_path)
+    assert (await restored.dispatch("b-0"))["status"] == "queued"
+    assert pool.submitted == []
+    atomic_json(tmp_path / "a-0" / "exited.json", {"pid": os.getpid()})
+    assert (await restored.dispatch("b-0"))["status"] == "dispatching"
+    assert pool.submitted == ["b-0"]
