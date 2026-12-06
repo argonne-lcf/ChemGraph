@@ -86,7 +86,7 @@ def test_documented_calculation_and_batch(job, tmp_path, outcome):
 @pytest.mark.parametrize("site,select,filesystems,default", [
     ("polaris", "1:system=polaris", "home:eagle:grand", "/grand/catalyst/world-shared/chemgraph/alcf_chemgraph_env"),
     ("crux", "1:system=crux", "home:eagle:grand", "/grand/catalyst/world-shared/chemgraph/crux/alcf_chemgraph_env"),
-    ("aurora", "1", "flare", "/lus/flare/projects/catalyst/world_shared/chemgraph/alcf_chemgraph_env"),
+    ("aurora", "1", "home:flare", "/lus/flare/projects/catalyst/world_shared/chemgraph/alcf_chemgraph_env"),
 ])
 def test_site_template_runs_calculation(job, tmp_path, site, select, filesystems, default):
     payload, env = job

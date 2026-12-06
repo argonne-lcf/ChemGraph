@@ -685,7 +685,7 @@ def _compute_actions():
 FILESYSTEM_RESOURCE_HINT = (
     "Set machine to the storage resource for the path. Use 'flare' for /flare or "
     "/lus/flare/projects, 'eagle' for /eagle or /lus/eagle/projects, and 'home' for /home. "
-    "Use 'aurora' for Aurora compute jobs."
+    "Do not pass compute names (aurora, crux, polaris) here."
 )
 
 

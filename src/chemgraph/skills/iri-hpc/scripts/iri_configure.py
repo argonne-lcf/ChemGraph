@@ -129,7 +129,7 @@ def configure(workspace, *, system="polaris", project=None, username=None, envir
         print("No local Globus collection: install globus-cli, start Globus Connect "
               "Personal, and have the user run: globus login", file=sys.stderr)
         return 1
-    filesystems = "flare" if filesystem == "flare" else "home:eagle"
+    filesystems = "home:flare" if filesystem == "flare" else "home:eagle"
     if filesystem == "eagle" and python.startswith(("/grand/", "/lus/grand/projects/")):
         filesystems += ":grand"
     settings = {

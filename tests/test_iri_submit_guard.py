@@ -387,7 +387,7 @@ def configure(monkeypatch):
      "/lus/flare/projects", "flare", "f39a7a0f-5bfc-46ce-9615-ba9f8592814f"),
 ])
 def test_configure_and_prepare_site(configure, tmp_path, capsys, system, env, mount, filesystem, collection):
-    filesystems = "flare" if system == "aurora" else "home:eagle:grand"
+    filesystems = "home:flare" if system == "aurora" else "home:eagle:grand"
     args = [] if system == "polaris" else ["--system", system]
     assert configure.project_path(f"/lus/{filesystem}/projects/P/u", filesystem).as_posix() == "P/u"
     assert configure.project_path(f"/{filesystem}/../home/u", filesystem) is None

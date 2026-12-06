@@ -5,7 +5,7 @@
 #PBS -l select=1
 #PBS -l place=scatter
 #PBS -l walltime={{WALLTIME}}
-#PBS -l filesystems=flare
+#PBS -l filesystems=home:flare
 #PBS -j oe
 
 set -eo pipefail
