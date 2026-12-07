@@ -963,6 +963,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#read-only-artifact-inspection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read-only artifact inspection
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1736,6 +1747,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#read-only-artifact-inspection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Read-only artifact inspection
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1890,6 +1912,78 @@ the workspace, so a workspace restored to another location still replays:</p>
 <p>Serve artifacts through the application's ownership checks rather than
 exposing the workspace. Back up the workspace, the operation store and the
 checkpoints together.</p>
+<h2 id="read-only-artifact-inspection">Read-only artifact inspection<a class="headerlink" href="#read-only-artifact-inspection" title="Permanent link">&para;</a></h2>
+<p><code>chemgraph artifacts verify</code> checks an existing workspace and journal without
+constructing a runtime context/store, changing records, or replaying tools:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>chemgraph<span class="w"> </span>artifacts<span class="w"> </span>verify<span class="w"> </span>--workspace<span class="w"> </span>./workspace<span class="w"> </span>--journal<span class="w"> </span>./operations<span class="w"> </span>--thread-id<span class="w"> </span>THREAD<span class="w"> </span>--include-inputs<span class="w"> </span>--json
+</code></pre></div>
+<p>The CLI reads immediate <code>*.json</code> files in the FileOperationStore layout. Each
+malformed/unreadable file is reported without hiding valid records; files whose
+thread cannot be decoded make the selection incomplete. Temporary files are
+ignored. Other threads' descriptors are excluded and non-finalized records are
+skipped. See <a href="../cli/#verify-scoped-artifacts">CLI exit codes</a>.</p>
+<p>Custom stores supply plain records through the synchronous Python API:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">chemgraph.runtime.artifact_audit</span><span class="w"> </span><span class="kn">import</span> <span class="n">audit_records</span><span class="p">,</span> <span class="n">audit_journal</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">report</span> <span class="o">=</span> <span class="n">audit_journal</span><span class="p">(</span><span class="n">workspace</span><span class="o">=</span><span class="s2">"./workspace"</span><span class="p">,</span> <span class="n">journal</span><span class="o">=</span><span class="s2">"./operations"</span><span class="p">,</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>                       <span class="n">thread_id</span><span class="o">=</span><span class="s2">"THREAD"</span><span class="p">,</span> <span class="n">include_inputs</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="c1"># Obtain records using your store's read-only interface first.</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="n">report</span> <span class="o">=</span> <span class="n">audit_records</span><span class="p">(</span><span class="n">records</span><span class="p">,</span> <span class="n">workspace</span><span class="o">=</span><span class="s2">"./workspace"</span><span class="p">,</span> <span class="n">thread_id</span><span class="o">=</span><span class="s2">"THREAD"</span><span class="p">)</span>
+</code></pre></div>
+<p>The APIs return dictionaries with <code>format_version: 1</code>, <code>selection</code>,
+<code>selection_complete</code>, <code>records</code>, <code>issues</code>, <code>counts</code>, and <code>outcome</code> (<code>verified</code>,
+<code>issues</code>, or <code>no_descriptors</code>). Record/source issues make the selection incomplete.
+Descriptor statuses are <code>match</code>, <code>missing</code>, <code>mismatch</code>, <code>invalid_path</code>,
+<code>malformed_descriptor</code>, and <code>unreadable</code>. <code>counts.checked</code> includes only fully
+hashed files; <code>counts.descriptors</code> gives status counts. Records retain their
+journal state separately from audit status, execution outcome (<code>unknown</code>), and
+scientific acceptance (<code>unassessed</code>). Invalid arguments/roots raise <code>ValueError</code>
+or <code>OSError</code>; source iteration failures retain earlier findings in an incomplete
+report. Neither API mutates input dictionaries.</p>
+<p>The audit hashes published <code>.chemgraph-artifacts</code> bytes and, when requested,
+<code>.chemgraph-inputs</code> snapshots. It never follows mutable source paths, external
+model resources, paths inside result bytes, or serialized messages. It rejects
+symlinked journal entries and descriptor components. Explicit operator roots
+are resolved once; relocated workspaces retain relative descriptor paths.</p>
+<p>This is a local inspection of bytes observed during the read, not an atomic
+snapshot or protection against concurrent filesystem replacement. Matching
+mutable local descriptors does not authenticate historical provenance or
+establish execution success, convergence, or scientific acceptance. No repair,
+registration, archive, or computation retry occurs.</p>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Current ownership</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/argonne-lcf/ChemGraph/blob/main/src/chemgraph/memory/store.py">SessionStore</a></td>
+<td>Conversations, sessions, usage; the audit does not open or migrate it</td>
+</tr>
+<tr>
+<td><a href="https://github.com/argonne-lcf/ChemGraph/blob/main/src/chemgraph/runtime/journal.py">OperationJournal / OperationStore</a></td>
+<td>Decisions, operation state, descriptors, serialized results; audit reads plain records only</td>
+</tr>
+<tr>
+<td><a href="https://github.com/argonne-lcf/ChemGraph/blob/main/src/chemgraph/runtime/context.py">Scoped workspace</a> and <a href="https://github.com/argonne-lcf/ChemGraph/blob/main/src/chemgraph/runtime/artifacts.py">artifact helpers</a></td>
+<td>Workspace paths, registered outputs, published copies and prepared input snapshots</td>
+</tr>
+<tr>
+<td><a href="https://github.com/argonne-lcf/ChemGraph/blob/main/src/chemgraph/execution/job_tracker.py">JobTracker</a></td>
+<td>Backend task/Future tracking; audit does not poll or reconcile jobs</td>
+</tr>
+<tr>
+<td><a href="https://github.com/argonne-lcf/ChemGraph/blob/main/src/ui/artifacts.py">UI artifacts</a></td>
+<td>Per-exchange file attribution, not scoped-journal checksum evidence</td>
+</tr>
+</tbody>
+</table>
+<p>Simulation tools resolve paths through ASE helpers and register scoped outputs
+for publication. Inspection follows only the resulting internal descriptors.
+Workspace/thread selection is a local operator choice, not authentication or
+an access grant; applications continue to enforce their own ownership checks.</p>
 
 
 
