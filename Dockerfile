@@ -33,11 +33,13 @@ COPY . /app
 # source with conservative flags to avoid ABI/symbol issues on ARM.
 # pymatgen -> monty pulls an unconstrained ruamel.yaml; conda in the base image
 # requires ruamel.yaml<0.19, and `pip check` below fails without this bound.
+# conda-forge rdkit pulls reportlab; reportlab>=5.1.2 requires pillow>=13, while
+# streamlit==1.54.0 requires pillow<13. Hold reportlab below 5.1.2 until both agree.
 RUN CFLAGS="-O2 -fno-tree-vectorize" \
     FFLAGS="-O2 -fno-tree-vectorize" \
     python -m pip install --no-cache-dir --no-binary=tblite \
     . jupyterlab -r requirements/mace-polar.txt "tblite==0.4.0" \
-    "ruamel.yaml<0.19"
+    "ruamel.yaml<0.19" "reportlab<5.1.2"
 
 # Use the validated ASE version after all other Python package installs.
 RUN python -m pip install --no-cache-dir "ase==3.29.0" && \
