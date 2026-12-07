@@ -2192,9 +2192,17 @@ The corresponding TOML keys are <code>workspace</code>, <code>skills</code>, <co
 <code>discover_skills</code>; CLI lists replace TOML lists.</p>
 <p>Direct main-agent and attributed worker tool calls are printed as they start.
 Without <code>--workspace</code>, file tools read and write checkpoint-backed files and no
-shell is exposed. With a workspace, <code>/workspace/</code> maps to that host directory.
-Registry tools run on the host independently of this backend; use absolute host
-paths for registry artifacts. The shell is not confined to the workspace.
+shell is exposed. With a workspace on macOS or Linux, file tools and the shell
+use the same real host paths: the workspace is the shell's starting directory,
+file tools take absolute paths (a relative file-tool path resolves from <code>/</code>), and
+<code>read_file</code>, <code>ls</code>, <code>glob</code> and <code>grep</code> read the workspace and ChemGraph mounts freely
+but pause for review before reading any other host path (after resolving
+symlinks), such as <code>~/.ssh</code> or <code>/proc/self/environ</code>. On Windows the workspace is
+still mounted for file tools at <code>/workspace/</code>, and other absolute file-tool
+paths stay in checkpoint state. Registry tools run on the host independently of
+this backend; use absolute host paths for registry artifacts. On macOS and Linux
+neither the shell nor the file tools are confined to the workspace; on Windows
+the shell is not confined.
 File mutations, shell commands, and reviewed registry operations pause for review.</p>
 <p>Start a new session after the capabilities upgrade. Old transcripts remain
 readable; old checkpoints cannot resume through the new graph. New supported
@@ -2259,17 +2267,29 @@ until <code>/auto off</code> or exit, including across <code>/model</code>, <cod
 reviewed approval mode and every new launch starts with reviews on. Unlike
 <code>--dangerously-skip-approvals</code>, it does not skip the startup host-access
 confirmation.</p>
-<p>The selected directory is mounted for file tools at <code>/workspace</code>. Thus,
-<code>--deepagent-workspace test/</code> makes <code>/workspace/example.py</code> refer to
-<code>test/example.py</code>, not <code>test/workspace/example.py</code>. Shell execution uses the
-absolute host-path mapping supplied to the model. Existing files under a
-previously created <code>test/workspace/</code> directory are not migrated.</p>
+<p>On macOS and Linux the selected directory is used through its real host path:
+<code>--deepagent-workspace test/</code> makes <code>&lt;absolute test&gt;/example.py</code> the path for
+both file tools and the shell, and the system prompt names the workspace. For
+host paths, <code>read_file</code> follows symlinks, but <code>write_file</code> and <code>edit_file</code> do not
+follow a symlink that is the final path component (the shell does; <code>ls</code> lists a linked directory, and
+<code>delete</code> removes only the link), and deleting the filesystem
+root, the workspace, or one of its ancestors is refused. That protection does not
+yet cover writable skill mounts such as <code>--skill</code> folders. Under <code>--dangerously-skip-approvals</code>, a relative mutation path such as
+<code>tmp/out</code> resolves from <code>/</code>. On Windows the directory is mounted for file tools at
+<code>/workspace</code>, and shell execution uses the absolute host-path mapping supplied to
+the model.</p>
+<p>CLI sessions saved with a workspace before this change used the <code>/workspace</code>
+mount and cannot be resumed on macOS or Linux; start a new session. A standalone
+Deep Agent <code>/resume</code> continues from a transcript summary, so <code>/workspace/...</code>
+paths it mentions belong to the earlier layout: on macOS and Linux <code>/workspace</code>
+is not a mount, and such a path names a real host path that is reviewed like any
+other path outside the workspace.</p>
 <p>Bundled <code>chemgraph</code> and <code>pbs-hpc</code> skills load automatically, followed by
 <code>~/.chemgraph/skills/</code> and the workspace's <code>.agents/skills/</code> when present.
 Skill paths are resolved against the CLI invocation directory, independently of
 <code>--deepagent-workspace</code>. Absolute paths, <code>~</code>, and <code>../</code> paths work automatically
 without copies or symlinks. Old CLI <code>/workspace/...</code> examples must be replaced
-with host paths; agent file tools continue to use virtual workspace paths.</p>
+with host paths.</p>
 <p>Repeat <code>--deepagent-skill PATH</code> to add host directories; later sources
 win for matching skill names. <code>--no-deepagent-discover-skills</code> disables personal
 and project discovery while retaining bundled and explicit sources.</p>

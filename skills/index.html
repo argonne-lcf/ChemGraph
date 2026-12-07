@@ -1818,7 +1818,7 @@ ones with the same skill name:</p>
 <tr>
 <td>Project</td>
 <td><code>&lt;workspace&gt;/.agents/skills/</code></td>
-<td><code>/workspace/.agents/skills/</code> with the CLI backend</td>
+<td>The real path on macOS/Linux with the CLI backend; <code>/workspace/.agents/skills/</code> on Windows</td>
 </tr>
 <tr>
 <td>Explicit host</td>
@@ -1872,7 +1872,15 @@ AtomisticSkills, the Widom insertion skill is <code>chem-sorption-widom</code>.<
 <p><strong>CLI migration:</strong> <code>/workspace/...</code> is now a literal host path when passed to
 <code>--deepagent-skill</code>. Replace older virtual-path examples with the actual host
 path or a path relative to your invocation directory. Agent file tools still
-use <code>/workspace/...</code> for project files.</p>
+use real host paths for project files on macOS and Linux, and <code>/workspace/...</code>
+on Windows.</p>
+<p>With the macOS/Linux CLI backend, project discovery reads
+<code>&lt;workspace&gt;/.agents/skills/</code> at its real path and follows directory links,
+including links shipped in a checkout, so their skills can override bundled
+skills of the same name. A <code>SKILL.md</code> that is itself a symlink is not loaded.
+Disable automatic discovery with <code>--no-discover-skills</code> for <code>main_agent</code> and its
+registry <code>deep_agent</code> worker, or <code>--no-deepagent-discover-skills</code> for
+standalone <code>-w deep_agent</code> and the legacy <code>--deepagent</code> worker.</p>
 <h2 id="python-and-other-filesystems">Python and other filesystems<a class="headerlink" href="#python-and-other-filesystems" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">deepagents.backends</span><span class="w"> </span><span class="kn">import</span> <span class="n">LocalShellBackend</span>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">chemgraph.graphs.deep_agent</span><span class="w"> </span><span class="kn">import</span> <span class="n">construct_deep_agent_graph</span>
@@ -1968,8 +1976,9 @@ remote executor, transfer required files to its filesystem first.</p>
 future helper stored in the catalog, first copy it into the executor's filesystem.
 For example, read the PBS template at
 <code>/chemgraph-skills/pbs-hpc/assets/job.pbs.template</code>, fill its placeholders, and
-write it to <code>/workspace/job.pbs</code>. With the CLI's local backend, execute commands
-using the host workspace path supplied in the system prompt. With a sandbox,
+write it to <code>&lt;workspace&gt;/job.pbs</code> with the macOS/Linux CLI backend, or
+<code>/workspace/job.pbs</code> with a virtual workspace mount. Execute commands using the
+host workspace path supplied in the system prompt. With a sandbox,
 write/upload to a path that actually exists in that sandbox before execution.
 Virtual skill/state/store paths are not shell mounts, and MCP servers can have
 different filesystems again.</p>

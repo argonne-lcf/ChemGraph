@@ -1936,11 +1936,13 @@ Headless execution is rejected unless both an explicit workspace and
 <code>skills=</code> / <code>discover_skills=</code> on <code>construct_deep_agent_graph</code> and
 <code>deepagent_skills=</code> / <code>deepagent_discover_skills=</code> on the higher-level APIs.
 Metadata refreshes before each new turn. See <a href="../skills/">skills</a>.</p>
-<p>With the CLI's virtual local backend, <code>/workspace</code> is the project root exposed
-to the Deep Agent. For example, <code>--deepagent-workspace test/</code> maps
-<code>/workspace/script.py</code> to <code>test/script.py</code> on the host. Deep Agents also tells
-the model the corresponding absolute host path to use with shell commands.
-Older files created under <code>test/workspace/</code> are not moved automatically.</p>
+<p>On macOS and Linux the CLI's local backend gives the Deep Agent real host
+paths: <code>--deepagent-workspace test/</code> makes <code>&lt;absolute test&gt;/script.py</code> the path
+for file tools and shell commands alike, and the system prompt names the
+workspace. On Windows, and for the Streamlit UI and Python callers that pass a
+virtual backend, <code>/workspace</code> is the project root exposed to the agent (for
+example <code>/workspace/script.py</code> is <code>test/script.py</code> on the host), and Deep Agents
+tells the model the corresponding host path for shell commands.</p>
 <p>Run state and session records remain standard ChemGraph artifacts. By default,
 state snapshots are written under the process's <code>cg_logs/session_*</code> directory
 and session messages go to the configured ChemGraph session store; neither is
