@@ -24,7 +24,7 @@ RUN conda install -y -c conda-forge \
 # The PyPI CUDA dependency set includes unsupported wheels on Linux ARM.
 # Use PyTorch's CPU distribution on ARM; x86 retains its normal PyPI selection.
 RUN if [ "$(uname -m)" = "aarch64" ]; then \
-    python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch; \
+    python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch<2.16"; \
     fi
 
 COPY . /app

@@ -61,6 +61,8 @@ dependencies = [
     "ase>=3.29.0",
     "rdkit",
     "pymatgen",
+    # MACE and e3nn still use torch.jit.script, removed in 2.16.
+    "torch<2.16",
     "mace-torch>=0.3.16",
     "globus_sdk>=4.4,<5",
     "alcf-tokens==0.4.0",
@@ -124,9 +126,7 @@ globus = [
     "globus-cli>=3.43,<4",
 ]
 academy = [
-    "academy-py",
-    "httpx",
-    "redis",
+    "academy-py>=0.5,<0.6",
 ]
 xanes = [
     "mp-api; python_version >= '3.11'",
@@ -165,16 +165,6 @@ where = ["src/"]
 # ocsr_models reads ocsr_registry.json through importlib.resources, so it has to ship.
 "chemgraph.tools" = ["ocsr_registry.json"]
 "chemgraph.tools.files.template_graspa_sycl" = ["*.def", "simulation.input"]
-"chemgraph.academy.campaigns" = [
-    "example-*/*.json",
-    "example-*/*.jsonc",
-    "example-*/data/*.json",
-    "example-*/models/*",
-    "example-*/prompt_profiles/*.json",
-]
-"chemgraph.academy.runtime.profiles" = ["*.json"]
-"chemgraph.academy.runtime.templates" = ["*"]
-"chemgraph.academy.dashboard" = ["static/*"]
 "ui" = ["assets/*.png"]
 
 [tool.ruff]
@@ -197,7 +187,6 @@ markers = [
     "globus_compute: marks tests requiring a live Globus Compute endpoint (run with --run-globus-compute)",
     "parsl: marks tests requiring a live Parsl deployment (run with --run-parsl)",
     "ensemble_launcher: marks tests requiring a live EnsembleLauncher deployment (run with --run-ensemble-launcher)",
-    "academy: marks tests requiring Academy agent infrastructure (run with --run-academy)",
     "asyncio: marks async tests",
 ]
 filterwarnings = [

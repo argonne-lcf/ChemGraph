@@ -134,7 +134,7 @@ and [Docker support](https://argonne-lcf.github.io/ChemGraph/docker_support/).
 | Use the browser interface | [Streamlit interface](https://argonne-lcf.github.io/ChemGraph/streamlit_web_interface/) (source checkout required) |
 | Connect chemistry tools to another agent | [MCP servers](https://argonne-lcf.github.io/ChemGraph/mcp_servers/) |
 | Choose a calculator or add spectroscopy and docking | [Calculators](https://argonne-lcf.github.io/ChemGraph/calculators/) and [examples](https://argonne-lcf.github.io/ChemGraph/example_usage/) |
-| Scale to HPC or multi-agent campaigns | [HPC and Academy](https://argonne-lcf.github.io/ChemGraph/hpc_and_academy/) |
+| Scale to HPC or connect Academy peers | [HPC and Academy](https://argonne-lcf.github.io/ChemGraph/hpc_and_academy/) |
 | Configure providers, MCP, and backends in TOML | [Configuration](https://argonne-lcf.github.io/ChemGraph/configuration_with_toml/) (never commit API keys) |
 | Run in a container or cluster | [Docker](https://argonne-lcf.github.io/ChemGraph/docker_support/) and [Kubernetes](https://argonne-lcf.github.io/ChemGraph/kubernetes/) |
 | Diagnose a failed run | [Troubleshooting](https://argonne-lcf.github.io/ChemGraph/troubleshooting/) |
