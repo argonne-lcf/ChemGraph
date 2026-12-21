@@ -61,10 +61,8 @@ def test_grep_leading_slash_anchors_filter_to_search_root():
 
 
 _ROUTED_SKILLS = [
-    "/chemgraph-skills/chemgraph/SKILL.md",
-    "/chemgraph-skills/globus-transfer/SKILL.md",
-    "/chemgraph-skills/iri-hpc/SKILL.md",
-    "/chemgraph-skills/pbs-hpc/SKILL.md",
+    f"/chemgraph-skills{path}" for path in _bundled_files()
+    if path.count("/") == 2 and path.endswith("/SKILL.md")
 ]
 
 
