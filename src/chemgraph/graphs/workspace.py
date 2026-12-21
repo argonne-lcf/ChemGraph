@@ -1,10 +1,16 @@
 """Workspace capabilities shared by independently constructed agent graphs."""
 
+import os
+import shutil
+import stat
 from collections.abc import Sequence
+from contextvars import ContextVar
 from copy import deepcopy
+from pathlib import Path
 
 from deepagents.backends import CompositeBackend, LocalShellBackend, StateBackend
-from deepagents.backends.protocol import BackendProtocol
+from deepagents.backends.protocol import BackendProtocol, DeleteResult
+from deepagents.backends.utils import validate_path
 
 from chemgraph.agent.deepagent_backend import (
     DEEPAGENT_ENV_ALLOWLIST, host_shell_environment, resolve_workspace,
@@ -12,11 +18,14 @@ from chemgraph.agent.deepagent_backend import (
 from chemgraph.graphs.tool_reasons import ToolReasonMiddleware
 from chemgraph.registry.middleware import RegistryToolsMiddleware
 from chemgraph.registry.tools import ToolRegistry
-from chemgraph.skills.runtime import ChemGraphSkillsMiddleware, prepare_skill_backend
+from chemgraph.skills.runtime import (
+    BUNDLED_SKILLS_PATH, EXTERNAL_SKILLS_PATH, USER_SKILLS_PATH,
+    ChemGraphSkillsMiddleware, local_skill_workspace, prepare_skill_backend,
+)
 
 
 # Bump when approval semantics change, including removal of reviewed tools.
-WORKSPACE_REVIEW_POLICY_VERSION = 4
+WORKSPACE_REVIEW_POLICY_VERSION = 5
 
 
 DEFAULT_WORKSPACE_INTERRUPT_ON = {
@@ -39,6 +48,74 @@ _REGISTRY_REVIEW_TOOLS = {
 
 _DEFAULT_INTERRUPT_POLICY = object()
 _WORKSPACE_MOUNT = "/workspace/"
+# Deep Agents file tools reject drive-letter paths, so Windows keeps the virtual mount.
+_CLI_VIRTUAL_MODE = os.name == "nt"
+# Deep Agents' offloaded tool results and summarized history stay in checkpoint state,
+# at the same paths a checkpoint-only supervisor uses.
+_CLI_STATE_PREFIXES = ("/large_tool_results/", "/conversation_history/")
+# Set only while a real-path read opens its target, so writes never follow symlinks.
+_FOLLOW_READ_LINKS = ContextVar("chemgraph_follow_read_links", default=False)
+
+
+_HOST_READ_TOOLS = ("read_file", "ls", "glob", "grep")
+_CHEMGRAPH_MOUNTS = (BUNDLED_SKILLS_PATH, USER_SKILLS_PATH, EXTERNAL_SKILLS_PATH, *_CLI_STATE_PREFIXES)
+
+
+def _host_read_outside(root):
+    """Return a ``when`` predicate: true for file-tool reads that leave the workspace.
+
+    Real-path CLI file tools can reach any host path. Reads inside the workspace
+    (after symlink resolution) and in ChemGraph mounts stay free; anything else,
+    including ``/proc/self/environ`` or ``~/.ssh``, needs approval like the other
+    host-reading tools. Unparseable arguments fail closed.
+    """
+    workspace = os.path.realpath(root)
+
+    def inside(path):
+        candidate = path if path.startswith("/") else "/" + path
+        if any((os.path.normpath(candidate).rstrip("/") + "/").startswith(m) for m in _CHEMGRAPH_MOUNTS):
+            return True
+        real = os.path.realpath(candidate)
+        return real == workspace or real.startswith(workspace.rstrip(os.sep) + os.sep)
+
+    def when(request):
+        call = request.tool_call
+        args = call.get("args")
+        if not isinstance(args, dict):
+            return True
+        name = call.get("name")
+        if name in ("glob", "grep"):
+            pattern = args.get("pattern" if name == "glob" else "glob")
+            if pattern is not None and (not isinstance(pattern, str) or pattern.startswith("/")
+                                        or ".." in pattern.replace("\\", "/").split("/")):
+                return True
+            path = args.get("path")
+            if path is None or _is_root_search(path):
+                return False  # The backend searches the workspace for these.
+        else:
+            path = args.get("file_path" if name == "read_file" else "path")
+        if not isinstance(path, str) or not path or "\0" in path:
+            return True
+        return not inside(path)
+
+    return when
+
+
+def host_read_review_policy(backend):
+    """Approval entries for host reads outside a real-path CLI workspace, else empty."""
+    if not _real_path_cli(backend):
+        return {}
+    when = _host_read_outside(backend.cwd)
+    return {
+        name: {"allowed_decisions": ["approve", "reject"], "when": when,
+               "description": "Reads a host path outside the workspace."}
+        for name in _HOST_READ_TOOLS
+    }
+
+
+def _is_root_search(path):
+    """Recognize "/", "/." and "//", which mean the workspace in a virtual mount."""
+    return isinstance(path, str) and os.path.normpath(path).lstrip("/") in ("", ".")
 
 
 class _CLIWorkspaceBackend(LocalShellBackend):
@@ -46,14 +123,84 @@ class _CLIWorkspaceBackend(LocalShellBackend):
 
     def __init__(self, root):
         environment = host_shell_environment()
-        super().__init__(root_dir=root, virtual_mode=True, env=environment, inherit_env=False)
+        super().__init__(root_dir=root, virtual_mode=_CLI_VIRTUAL_MODE, env=environment, inherit_env=False)
         self._cli_environment = dict(environment)
         self._cli_descriptor = {
             "type": "cli-local-shell-v1", "workspace": str(self.cwd.resolve()),
-            "virtual_mode": True, "timeout": self._default_timeout,
+            "virtual_mode": self.virtual_mode, "timeout": self._default_timeout,
             "max_output_bytes": self._max_output_bytes,
             "environment_policy": list(DEEPAGENT_ENV_ALLOWLIST),
         }
+
+    def _resolve_path(self, key):
+        if _FOLLOW_READ_LINKS.get():
+            full = os.path.join(self.cwd, key)
+            try:
+                os.stat(full)  # Kernel lookup first: realpath can skip a broken link's "file/..".
+                return Path(os.path.realpath(full, strict=True))
+            except ValueError as exc:  # e.g. an embedded NUL; read reports OSError.
+                raise OSError(str(exc)) from exc
+        return super()._resolve_path(key)
+
+    def read(self, file_path, *args, **kwargs):
+        """Follow symlinks on read, as the virtual mount did; reads already reach any host path."""
+        if self.virtual_mode:
+            return super().read(file_path, *args, **kwargs)
+        token = _FOLLOW_READ_LINKS.set(True)
+        try:
+            return super().read(file_path, *args, **kwargs)
+        finally:
+            _FOLLOW_READ_LINKS.reset(token)
+
+    def grep(self, pattern, path=None, *args, **kwargs):
+        """Search the workspace, not the host root, for root-like paths."""
+        if not self.virtual_mode and _is_root_search(path):
+            path = None
+        return super().grep(pattern, path, *args, **kwargs)
+
+    def glob(self, pattern, path=None):
+        if not self.virtual_mode and _is_root_search(path):
+            path = None
+        return super().glob(pattern, path)
+
+    def delete(self, file_path):
+        """Unlink symlinks; refuse to remove the filesystem root, the workspace, or its ancestors."""
+        if self.virtual_mode:
+            return super().delete(file_path)
+        target = Path(file_path)
+        if not target.is_absolute():
+            target = self.cwd / target
+        refused = DeleteResult(
+            error=f"Error: refusing to delete '{file_path}' because it contains the workspace."
+        )
+        try:
+            found = os.lstat(target)  # One inspection; fail closed if it is impossible.
+            if not stat.S_ISDIR(found.st_mode):
+                # Symlinks (even cyclic ones) and files: unlink never recurses, and it fails
+                # safely if a directory replaced the entry meanwhile.
+                target.unlink()
+                return DeleteResult(path=file_path)
+            # Compare identities: /tmp/x and /private/tmp/x name the same directory. Skip
+            # ancestors that no longer exist.
+            protected = set()
+            for candidate in (Path("/"), self.cwd, *self.cwd.parents):
+                try:
+                    other = os.stat(candidate)
+                except FileNotFoundError:
+                    continue
+                protected.add((other.st_dev, other.st_ino))
+            if (found.st_dev, found.st_ino) in protected:
+                return refused
+            # The workspace may also sit inside the tree under another name (a bind mount).
+            for directory, _subdirs, _files in os.walk(target, followlinks=False):
+                inner = os.lstat(directory)
+                if (inner.st_dev, inner.st_ino) in protected:
+                    return refused
+            # Remove the inspected path itself; rmtree refuses a top-level symlink.
+            shutil.rmtree(target)
+            return DeleteResult(path=file_path)
+        except (OSError, RuntimeError) as exc:
+            return DeleteResult(error=f"Error deleting '{file_path}': {exc}")
 
     def with_artifact_directory(self, directory):
         """Copy a supported backend so sessions never share mutable shell state."""
@@ -76,7 +223,24 @@ def create_cli_workspace_backend(workspace):
     """Construct the CLI policy after the caller has handled host-access approval."""
     if workspace is None:
         raise ValueError("Workspace must be a non-empty host directory path.")
-    return _CLIWorkspaceBackend(resolve_workspace(workspace))
+    root = resolve_workspace(workspace)
+    if not _CLI_VIRTUAL_MODE:
+        _require_file_tool_path(root)
+    return _CLIWorkspaceBackend(root)
+
+
+def _require_file_tool_path(root):
+    """Reject roots that file tools would rewrite or route to a ChemGraph mount."""
+    text = root.as_posix()
+    try:
+        unchanged = validate_path(text) == text
+    except ValueError:
+        unchanged = False
+    if not unchanged:
+        raise ValueError(f"Workspace path cannot be used unchanged by file tools: {text}")
+    for prefix in (BUNDLED_SKILLS_PATH, USER_SKILLS_PATH, EXTERNAL_SKILLS_PATH, *_CLI_STATE_PREFIXES):
+        if (text.rstrip("/") + "/").startswith(prefix):
+            raise ValueError(f"Workspace {text} overlaps the reserved file-tool path {prefix}.")
 
 
 def cli_backend_descriptor(backend):
@@ -86,11 +250,17 @@ def cli_backend_descriptor(backend):
     descriptor = backend._cli_descriptor
     if (backend._env != backend._cli_environment
             or str(backend.cwd.resolve()) != descriptor["workspace"]
-            or backend.virtual_mode is not True
+            or backend.virtual_mode is not descriptor["virtual_mode"]
             or backend._default_timeout != descriptor["timeout"]
             or backend._max_output_bytes != descriptor["max_output_bytes"]):
         return None
     return dict(descriptor)
+
+
+def _real_path_cli(backend):
+    """Recognize the CLI backend that gives file tools real host paths."""
+    descriptor = cli_backend_descriptor(backend)
+    return descriptor is not None and descriptor["virtual_mode"] is False
 
 
 def normalize_skill_sources(skills: Sequence[str] | None) -> tuple[str, ...]:
@@ -139,8 +309,53 @@ class _WorkspaceShellBackend(StateBackend, LocalShellBackend):
         )
 
 
+def real_path_workspace_note(backend):
+    """Tell the model where a real-path CLI workspace is and how file-tool paths resolve."""
+    if not _real_path_cli(backend):
+        return ""
+    root = backend.cwd.as_posix()
+    return (
+        f"\n\nThe workspace is `{root}`, the shell's starting directory. File tools and "
+        "the shell use real host paths, except the ChemGraph mounts listed under \"Shell "
+        "paths vs. virtual paths\" (`/chemgraph-.../`), which are not host paths. Always give "
+        "file tools absolute paths; a relative file-tool path resolves from `/`. For `glob`, "
+        f"pass the directory as `path` and a relative pattern, e.g. `glob(path=\"{root}\", "
+        "pattern=\"**/*.py\")` for the project or `glob(path=\"/opt/data\", pattern=\"*.xyz\")` "
+        "elsewhere. For `glob` and `grep`, an omitted `path`, or `path=\"/\"`, searches the "
+        "workspace plus every mount. Reading host paths outside the workspace and the "
+        "mounts needs user approval. There is no `/workspace` mount in this run: a "
+        "`/workspace/...` path from an earlier session is a real host path, not this "
+        "workspace.\n"
+    )
+
+
+class _PrefixedStateBackend(StateBackend):
+    """Keep routed checkpoint files under the full path the agent was shown.
+
+    Workers and a checkpoint-only supervisor share the ``files`` channel, so keys must
+    stay ``/large_tool_results/...``, not the key the composite route strips.
+    """
+
+    def __init__(self, prefix):
+        super().__init__()
+        self._prefix = prefix.rstrip("/")
+
+    def _read_files(self):
+        start = self._prefix + "/"
+        return {key[len(self._prefix):]: value for key, value in super()._read_files().items()
+                if key.startswith(start)}
+
+    def _send_files_update(self, update):
+        super()._send_files_update({self._prefix + key: value for key, value in update.items()})
+
+
 def _normalize_backend(backend: BackendProtocol) -> BackendProtocol:
     """Mount a virtual local workspace at the path Deep Agent expects."""
+    if _real_path_cli(backend):
+        # Keep offloaded results off the host root, under their unchanged state keys.
+        return CompositeBackend(default=backend, routes={
+            prefix: _PrefixedStateBackend(prefix) for prefix in _CLI_STATE_PREFIXES
+        })
     if isinstance(backend, LocalShellBackend) and backend.virtual_mode:
         return CompositeBackend(
             default=_WorkspaceShellBackend(backend),
@@ -198,6 +413,10 @@ def prepare_workspace_runtime(
     if scoped and (backend is not None or interrupt_on is not None):
         raise ValueError("Scoped graphs use checkpoint files and no approval interrupts.")
     effective_interrupt_on = resolve_workspace_interrupt_policy(tool_registry, interrupt_on)
+    if effective_interrupt_on and not scoped:
+        # Real-path CLI reads outside the workspace are reviewed like other host reads.
+        for name, policy in host_read_review_policy(backend).items():
+            effective_interrupt_on.setdefault(name, policy)
     effective_backend = _normalize_backend(
         backend if backend is not None else StateBackend()
     )
@@ -205,6 +424,8 @@ def prepare_workspace_runtime(
     effective_backend, sources, optional = prepare_skill_backend(
         effective_backend, skill_sources, discover_skills=discover_skills,
         user_skills_dir=user_skills_dir, skill_dirs=skill_dirs,
+        # The real-path CLI workspace is the composite's default, not a /workspace route.
+        local_workspace=local_skill_workspace(backend) if _real_path_cli(backend) else None,
     )
     middleware = [ChemGraphSkillsMiddleware(
         backend=effective_backend, sources=sources, optional=optional,

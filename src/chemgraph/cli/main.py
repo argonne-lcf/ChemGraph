@@ -140,7 +140,8 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument("--workspace", default=None, metavar="PATH",
-                        help="Enable main_agent file and shell access in this workspace")
+                        help="Enable main_agent file and shell access in this workspace "
+                             "(real host paths; mounted at /workspace on Windows)")
     parser.add_argument("--skill", dest="skills", action="append", default=None,
                         metavar="PATH", help="Add a main_agent host skill collection")
     parser.add_argument("--discover-skills", action=argparse.BooleanOptionalAction,
@@ -162,7 +163,8 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
         default=None,
         metavar="PATH",
         help=(
-            "Workspace root mounted at /workspace for file tools; shell "
+            "Workspace directory where shell commands start; file tools use real "
+            "host paths (mounted at /workspace on Windows), and shell "
             "commands are not confined to it"
         ),
     )
@@ -340,6 +342,10 @@ Examples:
     from chemgraph.skills.cli import add_skill_args
 
     add_skill_args(subparsers.add_parser("skills", help="Inspect and validate skills."))
+
+    from chemgraph.cli.artifacts import add_artifact_args
+
+    add_artifact_args(subparsers.add_parser("artifacts", help="Inspect scoped-run artifact bytes."))
 
     # ---- "session" subcommand --------------------------------------------
     session_parser = subparsers.add_parser(
@@ -1018,6 +1024,11 @@ def main() -> None:
         from chemgraph.skills.cli import run_skills
 
         raise SystemExit(run_skills(args))
+
+    elif args.command == "artifacts":
+        from chemgraph.cli.artifacts import run_artifacts
+
+        raise SystemExit(run_artifacts(args))
 
     elif args.command == "session":
         sc = getattr(args, "session_command", None)
