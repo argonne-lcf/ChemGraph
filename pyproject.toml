@@ -63,6 +63,7 @@ dependencies = [
     "pymatgen",
     "mace-torch>=0.3.16",
     "globus_sdk>=4.4,<5",
+    "alcf-tokens==0.4.0",
     "streamlit==1.54.0",
     "py3Dmol",
     "plotly",
@@ -96,7 +97,7 @@ ocsr = [
 ]
 codex = [
     # The adapter parses SDK notification methods/payloads; verify its contract tests before upgrading.
-    "openai-codex==0.144.4",
+    "openai-codex==0.163.0",
 ]
 calculators = [
     "tblite==0.4.0; python_version < '3.13' or platform_system != 'Darwin'",
@@ -118,6 +119,9 @@ ensemble_launcher = [
 ]
 globus_compute = [
     "globus-compute-sdk",
+]
+globus = [
+    "globus-cli>=3.43,<4",
 ]
 academy = [
     "academy-py",

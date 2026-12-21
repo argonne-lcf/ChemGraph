@@ -9,36 +9,45 @@ metadata:
 
 # Use ChemGraph
 
+For Polaris, Crux, or Aurora, choose the submission route first. If the user
+specified a method, use it. Otherwise, run `command -v qsub` in the execution
+shell. If it succeeds, use [direct PBS](../pbs-hpc/SKILL.md). If it fails, use
+[IRI](../iri-hpc/SKILL.md). Open references for the selected route as each step
+needs them.
+
 1. Identify the requested calculation, input structures, calculator/model,
-   execution system, and output location. Inspect attached tool schemas before
-   selecting arguments. Ask for missing scientific choices rather than inventing
-   them; do not replace the requested calculator with another one silently.
+   execution system, and output location. Preserve explicit scientific choices.
+   For omitted choices, use configured or schema defaults for the selected
+   execution environment; ask only for required information that remains
+   unresolved. Inspect the selected interface's schemas before choosing arguments.
 2. Use native chemistry tools for supported local operations. When discovery is
    available, search/load the needed tools before considering scripts or reading
    their implementation source. Scripts can reuse ChemGraph's Python APIs when
    a capability is unavailable or a separate batch script is needed.
-   When inputs need construction, read
-   [local structure preparation](references/structure-preparation.md), including
-   on-demand tool loading when available. For direct PBS jobs, read [the ASE batch example](references/ase-batch.md)
-   and the `pbs-hpc` skill; no chemistry MCP server or Parsl is required.
-   Preserve an explicitly requested execution method. Report missing dependencies.
-   This skill does not grant tools or override approvals.
-3. For Python or CLI setup, read [interface guidance](references/python-and-cli.md).
-   For calculations through attached tools, read
-   [MCP workflow guidance](references/mcp-workflows.md).
+   Report missing dependencies. This skill does not grant tools or override
+   approvals.
+3. For direct PBS jobs, use [pbs-hpc](../pbs-hpc/SKILL.md) and the
+   [ASE batch example](references/ase-batch.md) when preparing the job.
+   For local calculations, use [MCP workflow guidance](references/mcp-workflows.md)
+   for attached tools or [Python and CLI guidance](references/python-and-cli.md)
+   when using those interfaces.
+   When inputs need construction, follow
+   [local structure preparation](references/structure-preparation.md).
 4. Establish where every file lives: the agent's virtual filesystem, its shell,
    the MCP server, or the compute worker. A path readable with `read_file` need
    not exist on another host. Use existing staging tools when files must move.
 5. Submit the requested calculation once. Save returned job or batch identifiers.
-   When a calculation is pending, poll the available status tools or return the
-   identifier and pending state; do not resubmit merely because it is unfinished.
+   For “submit a job,” report the accepted ID and observed status. For “calculate
+   and return results,” monitor and collect the outputs; if still pending when
+   reporting back, say results remain outstanding and retain the ID for resuming.
+   Do not resubmit merely because a calculation is unfinished.
 6. Report actual tool results, including failures, units, calculator/model, and
    output paths. For ASE, prefer `potential_energy`; `single_point_energy` is a
    legacy compatibility field. Distinguish optimization convergence from job
    completion. Never invent numerical results or label pending work successful.
 
-For scheduler scripts or allocations, also read the `pbs-hpc` skill from the
-available skill catalog. Facility-specific values belong in user configuration.
+Facility-specific values belong in user configuration, except documented
+site defaults such as the shared Polaris, Crux, and Aurora ChemGraph environments.
 
 ## Resource paths
 
