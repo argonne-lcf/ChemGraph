@@ -61,6 +61,8 @@ dependencies = [
     "ase>=3.29.0",
     "rdkit",
     "pymatgen",
+    # MACE and e3nn still use torch.jit.script, removed in 2.16.
+    "torch<2.16",
     "mace-torch>=0.3.16",
     "globus_sdk>=4.4,<5",
     "alcf-tokens==0.4.0",

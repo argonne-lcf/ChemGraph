@@ -35,6 +35,7 @@ dependencies:
     - pubchempy==1.0.5
     - numexpr==2.11.0
     - pymatgen==2025.3.10
+    - torch<2.16
     - mace-torch>=0.3.16
     - -r requirements/mace-polar.txt
     - globus-sdk
