@@ -6,6 +6,7 @@ import json
 
 import anthropic
 import httpx
+import openai
 import pytest
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage
@@ -53,14 +54,23 @@ def events(provider, inputs=10, outputs=7):
     ]
 
 
-class WireStream(httpx.SyncByteStream, httpx.AsyncByteStream):
+# Match the transport types expected by the installed Anthropic SDK.
+if issubclass(anthropic.DefaultHttpxClient, httpx.Client):
+    anthropic_http = httpx
+else:
+    import httpx2 as anthropic_http
+
+
+class WireStream:
+    http = httpx
+
     def __init__(self, content, interrupted):
         self.content, self.interrupted = content, interrupted
 
     def __iter__(self):
         yield self.content
         if self.interrupted:
-            raise httpx.ReadError("disconnected")
+            raise self.http.ReadError("disconnected")
 
     async def __aiter__(self):
         for part in self:
@@ -68,8 +78,18 @@ class WireStream(httpx.SyncByteStream, httpx.AsyncByteStream):
             yield part
 
 
+class OpenAIStream(WireStream, httpx.SyncByteStream, httpx.AsyncByteStream):
+    pass
+
+
+class AnthropicStream(WireStream, anthropic_http.SyncByteStream, anthropic_http.AsyncByteStream):
+    http = anthropic_http
+
+
 def client(provider, *, usage=None, stream_events=None, interrupted=False, upstream=False):
     requests = []
+    stream = AnthropicStream if provider == "anthropic" else OpenAIStream
+    http = stream.http
 
     def handle(request):
         requests.append(json.loads(request.content))
@@ -78,13 +98,13 @@ def client(provider, *, usage=None, stream_events=None, interrupted=False, upstr
                 (f"event: {e['type']}\n" if provider == "anthropic" else "").encode()
                 + f"data: {json.dumps(e)}\n\n".encode() for e in stream_events
             )
-            return httpx.Response(200, headers={"content-type": "text/event-stream"},
-                                  stream=WireStream(content, interrupted))
-        return httpx.Response(200, json=body(provider, usage))
+            return http.Response(200, headers={"content-type": "text/event-stream"},
+                                  stream=stream(content, interrupted))
+        return http.Response(200, json=body(provider, usage))
 
-    transport = httpx.MockTransport(handle)
-    sync = httpx.Client(transport=transport)
-    asynchronous = httpx.AsyncClient(transport=transport)
+    transport = http.MockTransport(handle)
+    sync = http.Client(transport=transport)
+    asynchronous = http.AsyncClient(transport=transport)
     kwargs = dict(api_key="test-key", max_retries=0)
     if provider == "openai":
         kwargs.update(model="gpt-test", http_client=sync, http_async_client=asynchronous,
@@ -173,7 +193,7 @@ def test_missing_is_not_adapter_zero(usage, expected):
 async def test_interrupted_anthropic_stream_retains_start(asynchronous):
     model, _ = client("anthropic", stream_events=events("anthropic")[:3], interrupted=True)
     collector = UsageCollector("s", "t", capture_evidence=True)
-    with pytest.raises(httpx.ReadError, match="disconnected"):
+    with pytest.raises((anthropic_http.ReadError, anthropic.APIConnectionError), match="disconnected"):
         if asynchronous:
             async for _ in model.astream("hello", {"callbacks": [collector]}):
                 pass
@@ -328,7 +348,7 @@ def test_openai_cumulative_updates_and_interrupted_usage(interrupted):
     model, _ = client("openai", stream_events=updates, interrupted=interrupted)
     collector = UsageCollector("s", "t", capture_evidence=True)
     if interrupted:
-        with pytest.raises(httpx.ReadError):
+        with pytest.raises(openai.APIConnectionError):
             list(model.stream("hello", {"callbacks": [collector]}))
     else:
         list(model.stream("hello", {"callbacks": [collector]}))
