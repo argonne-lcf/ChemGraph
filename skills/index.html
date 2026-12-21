@@ -1963,10 +1963,14 @@ not expose host paths or execute commands. Reserved skill routes must not overla
 caller-supplied composite routes. Existing routes, the default executor, and the
 artifact root are retained without an extra composite layer.</p>
 <h2 id="reading-skills-and-executing-helpers">Reading skills and executing helpers<a class="headerlink" href="#reading-skills-and-executing-helpers" title="Permanent link">&para;</a></h2>
-<p>Deep Agents 0.7.5 advertises names, descriptions, and paths in the prompt, then
+<p>Deep Agents 0.7.32 advertises names, descriptions, and paths in the prompt, then
 uses <strong><code>read_file</code></strong> to load <code>SKILL.md</code> on demand. There is no separate
 <code>read_skill</code> tool. Relative references in a skill resolve against its directory
 in the file backend. See <a href="https://docs.langchain.com/oss/python/deepagents/skills">upstream skills documentation</a>.</p>
+<p>To discover bundled skills from the composite backend root, use
+<code>glob("SKILL.md", "/")</code> or <code>glob("/chemgraph-skills/**/SKILL.md", "/")</code>.
+A root-anchored pattern such as <code>glob("/SKILL.md", "/")</code> does not search the
+bundled-skills route in Deep Agents 0.7.32.</p>
 <p>External filesystem collections also appear in the prompt's "Shell paths vs.
 virtual paths" mapping when using a local shell. Use these host paths for helper
 scripts; a command in an external skill may assume its own repository root, so
@@ -2085,7 +2089,7 @@ database to another account or container retains the original account's path;
 it does not adopt the new home directory. To use a different personal root, start
 a new session with that configuration. Changing the root while restoring the
 existing session produces an incompatible-topology error.</p>
-<p>Missing optional directories are skipped. With Deep Agents 0.7.5, invalid YAML or
+<p>Missing optional directories are skipped. With Deep Agents 0.7.32, invalid YAML or
 missing required metadata causes a skill to be skipped with log warnings; valid
 siblings remain available. Name/directory mismatches are accepted with warnings.
 These file-level warnings do not populate <code>skills_load_errors</code>. If a skill is
