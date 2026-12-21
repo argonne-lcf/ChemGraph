@@ -20,6 +20,7 @@ from langchain_core.tools import tool
 from chemgraph.tools.alcf_iri_core import (
     # Re-export so existing `from alcf_iri_tools import ...` keeps working
     CATEGORIES,
+    FILESYSTEM_RESOURCE_HINT,
     dispatch,
 )
 
@@ -34,7 +35,6 @@ __all__ = [
     "alcf_task",
     "alcf_auth",
     "ALCF_IRI_CATEGORY_TOOLS",
-    "ALCF_IRI_TOOLS",  # backwards-compat alias for ALCF_IRI_CATEGORY_TOOLS
 ]
 
 
@@ -97,12 +97,7 @@ def alcf_compute(action: str, params: dict | None = None) -> Any:
     "...) will succeed if the server is configured to permit them and "
     "raise a clear RuntimeError otherwise -- ALWAYS ATTEMPT them if "
     "the user asks; do NOT refuse preemptively. Needs $ALCF_API_TOKEN. "
-    "IMPORTANT: filesystem targets STORAGE resources, NOT compute. "
-    "Pick the `machine` argument by path prefix: /eagle/... -> "
-    "'eagle', /home/... -> 'home'. Do NOT pass 'aurora', 'crux', or "
-    "'polaris' -- those are compute UUIDs and IRI's filesystem "
-    "endpoints will 400. /flare/... is not exposed by IRI at all; "
-    "tell the user to use scp for /flare paths."
+    + FILESYSTEM_RESOURCE_HINT
     + _DISCOVERY_HINT
 ))
 def alcf_filesystem(action: str, params: dict | None = None) -> Any:
@@ -137,6 +132,3 @@ ALCF_IRI_CATEGORY_TOOLS = [
     alcf_facility, alcf_status, alcf_account,
     alcf_compute, alcf_filesystem, alcf_task, alcf_auth,
 ]
-
-# Backwards-compat alias: old code / notebooks importing ALCF_IRI_TOOLS keeps working.
-ALCF_IRI_TOOLS = ALCF_IRI_CATEGORY_TOOLS

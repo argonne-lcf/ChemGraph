@@ -45,7 +45,6 @@ from chemgraph.cli.formatting import (
     check_api_keys_status,
     console,
     create_banner,
-    format_response,
     list_models,
 )
 from chemgraph.cli.headless import (
@@ -84,6 +83,8 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
     parser : argparse.ArgumentParser
         Parser or subparser to receive query/run arguments.
     """
+    parser.add_argument("--no-preflight", action="store_true", default=argparse.SUPPRESS,
+                        help="Skip the advisory readiness report before main_agent/deep_agent startup")
     parser.add_argument(
         "-q", "--query", type=str, help="The computational chemistry query to execute"
     )
@@ -139,7 +140,8 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument("--workspace", default=None, metavar="PATH",
-                        help="Enable main_agent file and shell access in this workspace")
+                        help="Enable main_agent file and shell access in this workspace "
+                             "(real host paths; mounted at /workspace on Windows)")
     parser.add_argument("--skill", dest="skills", action="append", default=None,
                         metavar="PATH", help="Add a main_agent host skill collection")
     parser.add_argument("--discover-skills", action=argparse.BooleanOptionalAction,
@@ -161,7 +163,8 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
         default=None,
         metavar="PATH",
         help=(
-            "Workspace root mounted at /workspace for file tools; shell "
+            "Workspace directory where shell commands start; file tools use real "
+            "host paths (mounted at /workspace on Windows), and shell "
             "commands are not confined to it"
         ),
     )
@@ -331,6 +334,10 @@ Examples:
 
     add_skill_args(subparsers.add_parser("skills", help="Inspect and validate skills."))
 
+    from chemgraph.cli.artifacts import add_artifact_args
+
+    add_artifact_args(subparsers.add_parser("artifacts", help="Inspect scoped-run artifact bytes."))
+
     # ---- "session" subcommand --------------------------------------------
     session_parser = subparsers.add_parser(
         "session",
@@ -348,6 +355,8 @@ Examples:
 
     # ---- "models" subcommand ---------------------------------------------
     subparsers.add_parser("models", help="List all available LLM models.")
+
+    subparsers.add_parser("doctor", help="Check optional Globus, IRI, and ALCF prerequisites.")
 
     # ---- "ui" subcommand ---------------------------------------------------
     ui_parser = subparsers.add_parser(
@@ -711,6 +720,7 @@ def _handle_run(args: argparse.Namespace) -> None:
 
     if getattr(args, "interactive", False):
         code = interactive_mode(
+            preflight=not getattr(args, "no_preflight", False),
             **main_options,
             model=args.model,
             workflow=args.workflow,
@@ -745,6 +755,7 @@ def _handle_run(args: argparse.Namespace) -> None:
 
     if args.workflow == "main_agent":
         code = run_headless_main_agent(
+            preflight=not getattr(args, "no_preflight", False),
             **main_options, query=args.query, resume_session=args.resume,
             checkpoint_db=getattr(args, "checkpoint_db", None) or config.get("checkpoint_db"),
             output_file=args.output_file, model_name=args.model,
@@ -798,6 +809,7 @@ def _handle_run(args: argparse.Namespace) -> None:
         deepagent_discover_skills=deepagent_discover_skills,
         deepagent_auto_approve=deepagent_auto_approve,
         approval_mode=approval_mode,
+        preflight=not getattr(args, "no_preflight", False),
     )
 
     if not agent:
@@ -813,7 +825,6 @@ def _handle_run(args: argparse.Namespace) -> None:
     )
 
     if result:
-        format_response(result, verbose=(args.verbose > 0))
         print_token_usage(agent, stderr=True)
 
         # Save output if requested
@@ -855,10 +866,20 @@ def main() -> None:
 
         run_eval(args)
 
+    elif args.command == "doctor":
+        from chemgraph.cli.preflight import show_report
+
+        show_report(console=console)
+
     elif args.command == "skills":
         from chemgraph.skills.cli import run_skills
 
         raise SystemExit(run_skills(args))
+
+    elif args.command == "artifacts":
+        from chemgraph.cli.artifacts import run_artifacts
+
+        raise SystemExit(run_artifacts(args))
 
     elif args.command == "session":
         sc = getattr(args, "session_command", None)

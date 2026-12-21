@@ -11,22 +11,27 @@ a quoted `bash -c` or a stdin heredoc. Bash and `/dev/fd` support are required.
 ```bash
 exec bash /dev/fd/3 3<<'BASH' </dev/null
 LOCAL=...  # configured local collection ID
-EAGLE=...  # configured Eagle collection ID
+REMOTE=...  # configured remote collection ID
+COLLECTION=...  # alcf#dtn_flare for Aurora, alcf#dtn_eagle for Crux or Polaris
+PROJECT=...  # ALCF project directory
 globus endpoint local-id                       # this laptop's Globus Connect Personal
-globus endpoint search "alcf#dtn_eagle"        # ALCF Eagle mapped collection
+globus endpoint search "$COLLECTION"
 globus ls "$LOCAL:/~/"                         # Globus Connect Personal home
-globus ls "$EAGLE:/<project>/"                 # Eagle: compute path /eagle/<project>/
+globus ls "$REMOTE:/$PROJECT/"
 BASH
 ```
 
 ## Record and submit a transfer
 
+For IRI staging, use the exact SOURCE and DESTINATION values printed by the
+iri-hpc Stage recipe. For other transfers, use the selected collections and paths.
+
 ```bash
 exec bash /dev/fd/3 3<<'BASH' </dev/null
 STATE=...        # state directory outside the transferred tree, e.g. <workspace>/.globus
 LABEL=...        # unique per run and direction, e.g. run-001-stage-in
-SOURCE=...       # literal SOURCE value printed by the iri-hpc Stage recipe
-DESTINATION=...  # literal DESTINATION value printed by the iri-hpc Stage recipe
+SOURCE=...       # configured source collection:path
+DESTINATION=...  # configured destination collection:path
 mkdir -p "$STATE"
 set -C       # refuse to overwrite an existing record
 sid=$(globus task generate-submission-id) && [ -n "$sid" ] &&

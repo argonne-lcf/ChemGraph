@@ -46,6 +46,17 @@ def _no_live_codex_sdk_in_ui_tests(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_cli_preflight(monkeypatch):
+    """Readiness tests must explicitly fake probes, never inspect real accounts."""
+    from chemgraph.cli import preflight
+
+    def blocked(*args, **kwargs):
+        raise RuntimeError("External readiness probes are disabled in tests")
+
+    monkeypatch.setattr(preflight, "_run", blocked)
+
+
+@pytest.fixture(autouse=True)
 def setup_test_env():
     """Setup any test environment variables or configurations needed"""
     # Filter numpy deprecation warnings
@@ -95,3 +106,13 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip_globus)
         if skip_el and "ensemble_launcher" in item.keywords:
             item.add_marker(skip_el)
+
+
+def cli_file_path(workspace, name):
+    """Return the file-tool path of *name* in a CLI workspace (virtual on Windows)."""
+    import os
+    from pathlib import Path
+
+    if os.name == "nt":
+        return f"/workspace/{name}"
+    return f"{Path(workspace).resolve().as_posix()}/{name}"

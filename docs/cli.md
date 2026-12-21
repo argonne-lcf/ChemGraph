@@ -8,11 +8,47 @@ chemgraph run        Run an agent query or interactive session
 chemgraph eval       Evaluate a dataset
 chemgraph session    List, inspect, or delete saved sessions
 chemgraph models     List registered model identifiers
+chemgraph artifacts  Inspect scoped-run artifact integrity
+chemgraph doctor     Check optional Globus, IRI, and ALCF prerequisites
 chemgraph ui         Launch the Streamlit web interface
 ```
 
 Use `chemgraph <command> --help` for the options supported by your installed
 version.
+
+## Verify scoped artifacts
+
+Inspect existing scoped-run outputs without starting an agent or replaying a
+calculation. Select the workspace, FileOperationStore journal directory, and
+thread explicitly:
+
+```bash
+chemgraph artifacts verify --workspace ./workspace --journal ./operations --thread-id THREAD
+chemgraph artifacts verify --workspace ./workspace --journal ./operations --thread-id THREAD --include-inputs --json
+```
+
+Outputs are checked by default; `--include-inputs` also checks prepared input
+snapshots. Only finalized records are audited; other known states are reported
+as skipped. `--json` emits one versioned report on stdout, including selection,
+completeness, per-record/descriptor findings, counts, and outcome.
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | Complete audit, at least one descriptor checked, all requested bytes match |
+| `1` | Missing/changed/unreadable bytes, malformed records/descriptors, invalid paths, or an incomplete read |
+| `2` | Invalid arguments or unusable workspace/journal roots; diagnostic on stderr |
+| `3` | Complete valid selection with no requested descriptors |
+
+Codes `0`, `1`, and `3` always include a report. Issues take precedence over an
+empty selection. Matching artifacts can coexist with skipped records: exit `0`
+does not mean the run completed successfully. A finalized record with empty
+descriptor lists verifies no bytes. Missing roots are never created.
+
+Matching bytes establish agreement with local descriptors, not authenticated
+provenance, convergence, or scientific validity. Execution outcome stays
+`unknown` and scientific acceptance stays `unassessed`. See
+[scoped artifact inspection](scoped_runtime.md#read-only-artifact-inspection)
+for the Python API and limitations.
 
 ## Run a query
 
@@ -39,6 +75,7 @@ Common options:
 | `--output-file` | Save the printed result to a file |
 | `--result-file PATH` | Write a JSON session receipt (headless `main_agent`) |
 | `--answers-file PATH` | Submit clarification answers by interrupt ID with `--resume` |
+| `--no-preflight` | Skip the advisory startup readiness report |
 | `-v`, `-vv` | INFO or DEBUG diagnostics |
 
 The recursion limit counts graph steps, including middleware and tool execution,
@@ -84,6 +121,64 @@ them after CLI logging configuration. Library use alone does not configure this.
 The legacy no-subcommand form, such as `chemgraph -q "..."`, remains supported,
 but new scripts should use `chemgraph run`.
 
+### Startup readiness
+
+Before the first `main_agent` or `deep_agent` initialization in a process,
+including a session restore or a switch to one of these workflows, the CLI
+reports Globus CLI authentication, Globus Connect Personal connection status,
+IRI skill authentication, and whether `ALCF_ACCESS_TOKEN` is set.
+The automatic report runs once per process and only when stderr is a terminal,
+so scripted and batch runs skip it. It is advisory: optional integrations do not
+prevent startup. Provider-specific credential validation still runs during
+agent initialization and use.
+Automatic reports go to stderr, separate from answers and receipts. Setup
+commands and links for Globus and IRI appear below the status table; ALCF token
+setup steps appear directly in its Details cell.
+
+Check again without constructing an agent, or use `/doctor` inside a chat:
+
+```bash
+chemgraph doctor
+chemgraph run --interactive -w main_agent --no-preflight
+```
+
+Doctor exits successfully after reporting even when setup is incomplete.
+`/doctor` also works after launching with `--no-preflight`.
+
+Run the displayed setup commands in another terminal with the same environment:
+
+```bash
+uv pip install "chemgraph[globus]"  # From a checkout: uv pip install -e ".[globus]"
+globus login
+uv pip install alcf-tokens
+alcf-tokens login iri
+```
+
+The `globus` extra installs the Globus CLI. If it is missing, Connect Personal
+is **Not checked** until the CLI is installed. IRI checks the skill's credentials;
+legacy IRI caches and ALCF inference tokens are separate. Existing credentials
+may be refreshed by the status commands, but the checks never start a login.
+Cached logins can be picked up by `/doctor`.
+
+`ALCF_ACCESS_TOKEN` is **Set** when nonblank and **Missing** otherwise; its validity
+is not checked. For ALCF inference, follow the setup steps in the table in the
+shell used to launch ChemGraph, then start or restart ChemGraph. Exporting a token
+in another terminal does not update an already running process.
+
+Globus and IRI are optional for remote workflows. Local transfers need
+[Globus Connect Personal](https://docs.globus.org/globus-connect-personal/install/),
+a separately installed application, configured and running; transfers between
+managed collections may not need it.
+On macOS/Windows, launch the application and resume transfers if paused. On
+Linux, run `./globusconnectpersonal -start` from its installation directory.
+A disconnected collection may also indicate a network problem.
+
+Checks run concurrently with three-second process timeouts and an eight-second
+report budget, plus process cleanup. Network failures, timeouts, and unsupported
+responses appear as **Unverified**, rather than an instruction to log in again.
+A ready Globus login does not establish consent or file access on every
+collection. No tokens or raw command errors are printed.
+
 ### Reasoning effort
 
 Verified Argo GPT-5.6 and Claude models accept an explicit reasoning
@@ -123,6 +218,38 @@ chemgraph run --interactive
 Use `/help` inside the shell to see the commands available in your release.
 Interactive sessions preserve conversation context and can be resumed later.
 
+At the query prompt, commands require `/`; plain text is sent to the agent.
+Words such as `retry`, `expand`, `help`, and `quit` are ordinary messages.
+Use `/quit`, `/exit`, or `/q` to exit. `/retry` resumes a failed `main_agent`
+checkpoint; use `/retry` to continue that session or `/new` to start fresh.
+Responses to approval and clarification prompts keep their displayed
+controls, such as `y`, `n`, and `auto` for tool reviews.
+
+Use `/new` to start a fresh conversation without restarting ChemGraph. `/clear`
+also starts a fresh conversation and clears the terminal; it no longer only
+clears the screen. Both commands take no arguments and retain your model,
+workflow, workspace, skills, approval settings, and `/auto` mode. Saved sessions,
+workspace files, artifacts, and input history are preserved. `/expand` output is
+reset, while the token total reported on exit includes earlier conversations.
+
+The shell starts at the query prompt with a compact header showing the model,
+workflow, approval mode, and workspace when configured. Choose these with CLI
+flags or change them with `/model` and `/workflow`. Answers appear as borderless
+Markdown below a dim rule. A working spinner shows elapsed time for each
+execution segment; it stops for approvals and questions and restarts afterward.
+Turn token usage and the thread/session identifier share one footer line.
+
+On supported terminals, ↑/↓ recalls top-level queries and commands across
+restarts. The latest 1,000 entries are saved in `~/.chemgraph/cli_history`,
+with owner-only permissions (`0600`) on POSIX systems. Blank inputs and
+consecutive duplicates are omitted. Approval decisions, clarification answers,
+and other nested prompt responses are not saved. History is disabled for
+non-terminal input and when Python's `readline` or its automatic-history control
+is unavailable.
+
+Tool activity is compact by default. `/expand` pages the last turn's full tool
+arguments and results; `--verbose` displays full activity as it happens.
+
 The `main_agent` workflow is a durable agent with direct skills, file/shell,
 and local chemistry tools plus optional delegation. Interactive use reviews actions by default:
 
@@ -140,9 +267,17 @@ The corresponding TOML keys are `workspace`, `skills`, `subagents`, `tools`, and
 
 Direct main-agent and attributed worker tool calls are printed as they start.
 Without `--workspace`, file tools read and write checkpoint-backed files and no
-shell is exposed. With a workspace, `/workspace/` maps to that host directory.
-Registry tools run on the host independently of this backend; use absolute host
-paths for registry artifacts. The shell is not confined to the workspace.
+shell is exposed. With a workspace on macOS or Linux, file tools and the shell
+use the same real host paths: the workspace is the shell's starting directory,
+file tools take absolute paths (a relative file-tool path resolves from `/`), and
+`read_file`, `ls`, `glob` and `grep` read the workspace and ChemGraph mounts freely
+but pause for review before reading any other host path (after resolving
+symlinks), such as `~/.ssh` or `/proc/self/environ`. On Windows the workspace is
+still mounted for file tools at `/workspace/`, and other absolute file-tool
+paths stay in checkpoint state. Registry tools run on the host independently of
+this backend; use absolute host paths for registry artifacts. On macOS and Linux
+neither the shell nor the file tools are confined to the workspace; on Windows
+the shell is not confined.
 File mutations, shell commands, and reviewed registry operations pause for review.
 
 Start a new session after the capabilities upgrade. Old transcripts remain
@@ -221,18 +356,31 @@ reviewed approval mode and every new launch starts with reviews on. Unlike
 `--dangerously-skip-approvals`, it does not skip the startup host-access
 confirmation.
 
-The selected directory is mounted for file tools at `/workspace`. Thus,
-`--deepagent-workspace test/` makes `/workspace/example.py` refer to
-`test/example.py`, not `test/workspace/example.py`. Shell execution uses the
-absolute host-path mapping supplied to the model. Existing files under a
-previously created `test/workspace/` directory are not migrated.
+On macOS and Linux the selected directory is used through its real host path:
+`--deepagent-workspace test/` makes `<absolute test>/example.py` the path for
+both file tools and the shell, and the system prompt names the workspace. For
+host paths, `read_file` follows symlinks, but `write_file` and `edit_file` do not
+follow a symlink that is the final path component (the shell does; `ls` lists a linked directory, and
+`delete` removes only the link), and deleting the filesystem
+root, the workspace, or one of its ancestors is refused. That protection does not
+yet cover writable skill mounts such as `--skill` folders. Under `--dangerously-skip-approvals`, a relative mutation path such as
+`tmp/out` resolves from `/`. On Windows the directory is mounted for file tools at
+`/workspace`, and shell execution uses the absolute host-path mapping supplied to
+the model.
+
+CLI sessions saved with a workspace before this change used the `/workspace`
+mount and cannot be resumed on macOS or Linux; start a new session. A standalone
+Deep Agent `/resume` continues from a transcript summary, so `/workspace/...`
+paths it mentions belong to the earlier layout: on macOS and Linux `/workspace`
+is not a mount, and such a path names a real host path that is reviewed like any
+other path outside the workspace.
 
 Bundled `chemgraph` and `pbs-hpc` skills load automatically, followed by
 `~/.chemgraph/skills/` and the workspace's `.agents/skills/` when present.
 Skill paths are resolved against the CLI invocation directory, independently of
 `--deepagent-workspace`. Absolute paths, `~`, and `../` paths work automatically
 without copies or symlinks. Old CLI `/workspace/...` examples must be replaced
-with host paths; agent file tools continue to use virtual workspace paths.
+with host paths.
 
 Repeat `--deepagent-skill PATH` to add host directories; later sources
 win for matching skill names. `--no-deepagent-discover-skills` disables personal
@@ -406,7 +554,7 @@ replay uncertain operations. Stopping the CLI does not cancel external jobs.
 Serialize all operations on each session, including inspection; these flags
 provide no concurrent-writer coordination or session lock.
 
-See the [Hermes skill](../examples/chemgraph_hermes/skills/chemgraph-delegate/SKILL.md) for relaying these
+See the [Hermes skill](https://github.com/argonne-lcf/ChemGraph/blob/main/examples/chemgraph_hermes/skills/chemgraph-delegate/SKILL.md) for relaying these
 questions and answers through Discord.
 
 ## Saved sessions
