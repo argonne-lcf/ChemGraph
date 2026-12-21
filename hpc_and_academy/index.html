@@ -1301,13 +1301,30 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#academy-campaigns" class="md-nav__link">
+  <a href="#academy-peers" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Academy campaigns
+        Academy peers
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Academy peers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#migration-from-campaigns-and-distributed-configs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migration from campaigns and distributed configs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1682,13 +1699,30 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#academy-campaigns" class="md-nav__link">
+  <a href="#academy-peers" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Academy campaigns
+        Academy peers
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Academy peers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#migration-from-campaigns-and-distributed-configs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migration from campaigns and distributed configs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1783,17 +1817,37 @@ They separate direct backend calls from agent-driven variants. Test the direct
 path first so infrastructure failures are isolated from LLM behavior.</p>
 <p>Backend selection can use environment variables or <code>[execution]</code> settings. Do
 not copy another user's endpoint IDs, allocation names, or private paths.</p>
-<h2 id="academy-campaigns">Academy campaigns<a class="headerlink" href="#academy-campaigns" title="Permanent link">&para;</a></h2>
-<p>Academy supports persistent multi-agent campaigns and a dashboard runtime.
-Install it into the environment ChemGraph runs in:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"chemgraph[academy,parsl,globus_compute]"</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="c1"># or, in a conda/pip environment: python -m pip install "chemgraph[academy,parsl,globus_compute]"</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>chemgraph<span class="w"> </span>academy<span class="w"> </span>--help
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>chemgraph<span class="w"> </span>dashboard<span class="w"> </span>--help
+<h2 id="academy-peers">Academy peers<a class="headerlink" href="#academy-peers" title="Permanent link">&para;</a></h2>
+<p>The optional <code>chemgraph.academy</code> integration contains a thin <code>ChemGraphPeer</code>
+Academy agent, a <code>PeerMessage</code> payload, and <code>make_peer_message_tool</code>. Applications
+provide async turn and error handlers and a mapping of names to actual Academy
+handles. Use Academy's public <code>Manager</code>, <code>Runtime</code>, registration, and lifecycle
+APIs directly. Computation continues to use the execution backends above.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"chemgraph[academy]"</span>
 </code></pre></div>
-<p>The <a href="https://github.com/argonne-lcf/ChemGraph/tree/main/examples/academy/example-002-mace-ensemble-screening">MACE ensemble-screening example</a>
-has a README and end-to-end guide. Review campaign JSON/JSONC, runtime profiles,
-prompt profiles, and data paths before launch.</p>
+<p>See the <a href="https://github.com/argonne-lcf/ChemGraph/tree/main/examples/academy">Python examples</a>
+for two persistent sessions using local or HTTP exchanges, including installation,
+model credentials, submission, approval, and shutdown commands.</p>
+<p>The application constructs its model, prompts, tools, sessions, and approval
+policy. Its turn handler drives <code>MainAgentSession.run()</code> and required <code>resume()</code>
+calls for <code>main_agent</code>, or <code>ChemGraph.run()</code> for other workflows. The wrapper
+processes one turn at a time and keeps accepting messages while approvals or
+application error recovery are pending. It never chooses checkpoint identity,
+retries, or replaces workflows itself.</p>
+<p>Acknowledgements mean acceptance into an in-memory inbox, not successful
+execution. Peers remain alive between messages, but shutdown discards queued
+work and duplicate tracking. There is no restart recovery, automatic replay,
+durable inbox, or scheduling framework.</p>
+<h3 id="migration-from-campaigns-and-distributed-configs">Migration from campaigns and distributed configs<a class="headerlink" href="#migration-from-campaigns-and-distributed-configs" title="Permanent link">&para;</a></h3>
+<p>The old campaign APIs, campaign JSONC format, prompt profiles, MPI daemon, and
+campaign-specific launchers remain removed. Neither <code>chemgraph academy</code> nor
+<code>chemgraph distributed</code> is a supported command. The new <code>chemgraph.academy</code>
+module exposes only the wrapper, message payload, and messaging tool; it does
+not restore the campaign framework. Move application configuration into Python
+and pass Academy registrations/handles explicitly. There is no custom discovery
+service, JSON peer configuration, or operator control-file protocol.</p>
+<p>Use site job scripts or existing ChemGraph execution backends for HPC placement.
+<code>dev-academy-sim</code> is a historical prototype, not a required installation.</p>
 <h2 id="alcf-model-access-and-mcp">ALCF model access and MCP<a class="headerlink" href="#alcf-model-access-and-mcp" title="Permanent link">&para;</a></h2>
 <p>Compute nodes may not reach the same authentication services as login nodes.
 Follow the current <a href="https://github.com/argonne-lcf/ChemGraph/tree/main/examples/connecting_to_argo">Argo connection example</a>
@@ -1810,7 +1864,7 @@ facility-specific assumptions. See <a href="../mcp_servers/">MCP servers</a>.</p
 <li>Add concurrency only after logs, retries, and cleanup are understood.</li>
 <li>Record model, calculator, environment, scheduler, and code versions.</li>
 </ol>
-<p>Never place tokens in campaign files, prompts, repository config, or job logs.
+<p>Never place tokens in application configuration files, prompts, repository config, or job logs.
 Use facility-approved secret mechanisms and least-privilege endpoints.</p>
 
 
