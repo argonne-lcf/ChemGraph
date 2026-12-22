@@ -22,6 +22,11 @@ from chemgraph.runtime.context import register_artifact
 # SMILES → 3D coordinates (single implementation)
 # ---------------------------------------------------------------------------
 
+# UFF minimization budget: RDKit's default 200 iterations per call, repeated
+# while the minimizer reports "not converged yet".
+_UFF_MAX_ITERS = 200
+_UFF_MAX_ROUNDS = 10
+
 
 def smiles_to_3d(
     smiles: str, seed: int = 2025
@@ -56,7 +61,15 @@ def smiles_to_3d(
     mol = Chem.AddHs(mol)
     if AllChem.EmbedMolecule(mol, randomSeed=seed) != 0:
         raise ValueError("Failed to generate 3D coordinates.")
-    if AllChem.UFFOptimizeMolecule(mol) != 0:
+    # UFFOptimizeMolecule returns 1 when it stops at maxIters before
+    # converging (common for ring systems such as steroids) and -1 when the
+    # force field cannot be set up. Keep minimizing in the first case.
+    status = AllChem.UFFOptimizeMolecule(mol, maxIters=_UFF_MAX_ITERS)
+    for _ in range(_UFF_MAX_ROUNDS - 1):
+        if status != 1:
+            break
+        status = AllChem.UFFOptimizeMolecule(mol, maxIters=_UFF_MAX_ITERS)
+    if status != 0:
         raise ValueError("Failed to optimize 3D geometry.")
 
     conf = mol.GetConformer()

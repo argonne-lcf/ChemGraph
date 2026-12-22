@@ -81,6 +81,37 @@ def test_smiles_to_atomsdata():
         smiles_to_atomsdata.invoke({"smiles": "invalid_smiles"})
 
 
+def test_smiles_to_atomsdata_slow_uff_convergence():
+    # Cholesterol needs more than RDKit's default 200 UFF iterations.
+    cholesterol = "CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C"
+    atomsdata = smiles_to_atomsdata.invoke({"smiles": cholesterol})
+    assert len(atomsdata.numbers) == 74
+
+
+def test_smiles_to_3d_retries_unconverged_uff(monkeypatch):
+    from rdkit.Chem import AllChem
+    from chemgraph.tools import cheminformatics_core
+
+    statuses = iter([1, 1, 0])
+    monkeypatch.setattr(
+        AllChem, "UFFOptimizeMolecule", lambda mol, **kwargs: next(statuses)
+    )
+    numbers, _ = cheminformatics_core.smiles_to_3d("O")
+    assert numbers == [8, 1, 1]
+
+
+@pytest.mark.parametrize("status", [-1, 1])
+def test_smiles_to_3d_raises_when_uff_fails(monkeypatch, status):
+    from rdkit.Chem import AllChem
+    from chemgraph.tools import cheminformatics_core
+
+    monkeypatch.setattr(
+        AllChem, "UFFOptimizeMolecule", lambda mol, **kwargs: status
+    )
+    with pytest.raises(ValueError, match="Failed to optimize"):
+        cheminformatics_core.smiles_to_3d("O")
+
+
 @pytest.fixture
 def water_atomsdata():
     """Fixture for water atomsdata"""
