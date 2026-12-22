@@ -549,7 +549,8 @@ def _detect_executor_failure(messages: list) -> tuple[bool, str | None]:
 
     Checks for:
     1. ``ToolMessage`` objects with ``status == "error"``
-       (produced by ``ToolNode(handle_tool_errors=True)``).
+       (produced by ``ToolNode(handle_tool_errors=True)``) that were not
+       followed by a successful call to the same tool in a later round.
     2. Error markers in the final assistant message content.
 
     Returns ``(is_failed, error_summary)``.
@@ -564,12 +565,25 @@ def _detect_executor_failure(messages: list) -> tuple[bool, str | None]:
     tuple[bool, str | None]
         Failure flag and optional error summary.
     """
-    # Collect all tool-level errors
-    tool_errors = []
+    # Collect tool-level errors the executor did not recover from. An error
+    # counts as recovered when a later tool round (a subsequent AI tool-call
+    # message) produced a successful result from the same tool.
+    errors: list[tuple[int, ToolMessage]] = []
+    last_success_round: dict[str, int] = {}
+    tool_round = 0
     for m in messages:
-        if isinstance(m, ToolMessage):
+        if isinstance(m, AIMessage) and getattr(m, "tool_calls", None):
+            tool_round += 1
+        elif isinstance(m, ToolMessage):
             if getattr(m, "status", None) == "error":
-                tool_errors.append(m.content)
+                errors.append((tool_round, m))
+            elif m.name:
+                last_success_round[m.name] = tool_round
+    tool_errors = [
+        m.content
+        for error_round, m in errors
+        if not m.name or last_success_round.get(m.name, -1) <= error_round
+    ]
 
     if tool_errors:
         return True, "; ".join(tool_errors)
