@@ -20,6 +20,15 @@ jobs:
         with:
           python-version: "3.11"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build the browser app
+        run: |
+          npm ci --prefix frontend
+          npm run build:local --prefix frontend
+
       - name: Install build tools
         run: |
           python -m pip install --upgrade pip

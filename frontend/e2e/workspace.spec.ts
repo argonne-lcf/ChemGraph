@@ -41,14 +41,11 @@ test("upload, clarify, reconnect, inspect a structure and replay a trajectory", 
     .getByRole("textbox", { name: "Response to agent" })
     .fill("Yes, continue");
   await page.getByRole("button", { name: "Send response" }).click();
-  await expect(page.getByText(resultText, { exact: false })).toBeVisible(runWait);
+  await expect(page.getByText(resultText, { exact: false })).toBeVisible(
+    runWait,
+  );
   await expect(page.locator(".molecule-canvas canvas")).toBeVisible();
-  const selector = page.getByLabel("Structure or trajectory");
-  const trajectory = await selector
-    .locator("option")
-    .filter({ hasText: "copper_opt.traj" })
-    .getAttribute("value");
-  await selector.selectOption(trajectory!);
+  await page.getByRole("tab", { name: "Trajectory" }).click();
   await expect(
     page.getByRole("button", { name: "Play trajectory" }),
   ).toBeEnabled();
@@ -59,7 +56,8 @@ test("upload, clarify, reconnect, inspect a structure and replay a trajectory", 
   await page.getByRole("button", { name: "Pause trajectory" }).click();
   const downloadPromise = page.waitForEvent("download");
   const downloadName = real ? "copper-result.json" : "copper.xyz";
-  await page.locator(".artifact").filter({ hasText: downloadName }).click();
+  await page.getByRole("tab", { name: "Files" }).click();
+  await page.getByRole("link", { name: `Download ${downloadName}` }).click();
   expect((await downloadPromise).suggestedFilename()).toBe(downloadName);
   await page.screenshot({
     path: testInfo.outputPath("results.png"),
@@ -80,13 +78,11 @@ test("real multi-agent results, unavailable models, and provider errors", async 
     page.getByRole("option", { name: "Unavailable (unavailable)" }),
   ).toHaveJSProperty("disabled", true);
   await page.getByLabel("Workflow").selectOption("multi_agent");
-  await page
-    .getByLabel("Attach structure or data files")
-    .setInputFiles({
-      name: "copper.xyz",
-      mimeType: "text/plain",
-      buffer: Buffer.from("2\nCopper\nCu 0 0 0\nCu 0 0 2.5\n"),
-    });
+  await page.getByLabel("Attach structure or data files").setInputFiles({
+    name: "copper.xyz",
+    mimeType: "text/plain",
+    buffer: Buffer.from("2\nCopper\nCu 0 0 0\nCu 0 0 2.5\n"),
+  });
   await page
     .getByRole("textbox", { name: "Message", exact: true })
     .fill("Optimize the attached copper with EMT");

@@ -1,6 +1,7 @@
 # Streamlit interface
 
-A separately deployed [React interface](react_web_interface.md) is also
+The newer [React interface](react_web_interface.md), started with
+`chemgraph ui --react`, adds a results panel, jobs and connections. A separately deployed [React interface](react_web_interface.md) is also
 available as an internal pilot. Streamlit continues to support the full
 configuration and visualization interface described here.
 

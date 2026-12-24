@@ -1,6 +1,45 @@
-# React interface for institutional users
+# React interface
 
-ChemGraph's React interface runs as a separate frontend and Python API. It
+## On your own computer
+
+The workspace shows results, jobs and connections beside your conversations. It
+uses the same tools, configuration and saved conversations as the CLI.
+
+```bash
+pip install 'chemgraph[web]'
+chemgraph ui --react
+```
+
+This opens a private link in your browser. From a source checkout, the first run
+builds the browser app, which needs [Node.js](https://nodejs.org) 22.12 or newer;
+later runs rebuild it only when `frontend/` changes. Without `--react`,
+`chemgraph ui` still starts the Streamlit interface.
+
+- **Results** open beside the conversation: 3D structures, vibrations linked to
+  their IR peaks, trajectories with energies and forces, tables, images, and any
+  HTML page the agent writes. *Compare* puts two results side by side.
+- **Agent pages** run in an isolated frame. They cannot read the workspace, your
+  keys or your files, and have no internet access unless you allow it for that
+  page. 3Dmol.js is bundled, so pages that use it work offline.
+- **Connections** holds API keys, the Argo username, sign-ins for ALCF and a
+  ChatGPT plan (with `chemgraph[codex]`), and custom or Ollama servers. Keys go
+  to the system keychain when the `keyring` package is installed, and otherwise
+  to a file only you can read. Keys already in your environment also work.
+- **Jobs** lists and cancels your jobs on ALCF machines, and on PBS or Slurm
+  clusters you can already reach with `ssh`. A login that asks for a password or
+  one-time code needs an open shared SSH connection first. Ensembles started
+  through Globus Compute are listed but cannot be cancelled here.
+- `--enable-deep-agent` offers the deep agent, which asks before each command or
+  file change.
+
+The server listens only on this computer, and other people logged in to it need
+your link. To use it from elsewhere, forward the port with
+`ssh -L 8510:localhost:8510 <host>` and open the printed link. Conversations and
+files are kept in `~/.chemgraph/web` until you delete them.
+
+## For institutional users
+
+The same interface can run as a separate frontend and Python API. It
 provides chat, administrator-approved model selection, single-/multi-agent
 workflows, structure/data attachments, live tool progress, follow-up questions,
 saved conversations, 3D structures, trajectory playback, and artifact downloads.

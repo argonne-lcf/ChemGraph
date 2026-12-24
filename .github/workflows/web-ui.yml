@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   web:
-    runs-on: ubuntu-latest
+    # Playwright does not support Ubuntu 26.04 yet.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,8 +26,6 @@ jobs:
         run: |
           python -m pip install -e '.[web]' ruff
           npm ci --prefix frontend
-          cd frontend
-          npx playwright install --with-deps chromium
       - name: Validate API and frontend
         run: |
           ruff check .
@@ -36,6 +35,9 @@ jobs:
           docker compose -f compose.web.yml config --quiet
           docker compose -f compose.web.test.yml config --quiet
           kubectl kustomize k8s/web > /tmp/chemgraph-web-manifests.yaml
+      - name: Install the browser
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
       - name: Exercise the browser workflow
         env:
           CHEMGRAPH_WEB_DEV_USER: ci-demo
@@ -72,6 +74,24 @@ jobs:
             sleep 1
           done
           npm run test:e2e --prefix frontend
+      - name: Exercise the local workspace
+        env:
+          HOME: /tmp/chemgraph-local-home
+          PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright
+        run: |
+          mkdir -p "$HOME"
+          python tests/web_model_server.py > /tmp/chemgraph-model.log 2>&1 &
+          model_pid=$!
+          chemgraph ui --react --headless > /tmp/chemgraph-local.log 2>&1 &
+          ui_pid=$!
+          trap 'kill "$ui_pid" "$model_pid" 2>/dev/null || true; wait "$ui_pid" "$model_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 120); do
+            if grep -q 'token=' /tmp/chemgraph-local.log; then break; fi
+            sleep 1
+          done
+          WEB_TEST_LOCAL=$(grep -o 'http://localhost:8510/?token=[^ ]*' /tmp/chemgraph-local.log)
+          export WEB_TEST_LOCAL
+          npm run test:e2e --prefix frontend
       - name: Exercise real graphs through the built proxy
         env:
           WEB_TEST_REAL: 'true'
@@ -95,3 +115,4 @@ jobs:
             /tmp/chemgraph-frontend.log
             /tmp/chemgraph-model.log
             /tmp/chemgraph-web-containers.log
+            /tmp/chemgraph-local.log

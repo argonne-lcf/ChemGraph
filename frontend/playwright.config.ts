@@ -2,6 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
+  // The local workspace opens from its private link, not from baseURL.
+  testMatch: process.env.WEB_TEST_LOCAL ? "local.spec.ts" : "workspace.spec.ts",
   timeout: 60000,
   workers: 1,
   retries: 0,

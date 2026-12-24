@@ -6,13 +6,14 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
+    "build:local": "tsc -b && vite build --outDir ../src/chemgraph/api/static --emptyOutDir",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/figtree": "5.3.1",
     "3dmol": "2.5.5",
     "katex": "0.16.22",
-    "lucide-react": "0.577.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-markdown": "10.1.0",
@@ -30,7 +31,7 @@
     "@vitejs/plugin-react": "5.1.0",
     "jsdom": "28.0.0",
     "typescript": "5.9.3",
-    "vite": "7.3.1",
-    "vitest": "4.0.18"
+    "vite": "7.3.8",
+    "vitest": "4.1.12"
   }
 }

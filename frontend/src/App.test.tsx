@@ -8,7 +8,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 
-vi.mock("./MoleculeViewer", () => ({ default: () => <div>Viewer</div> }));
+vi.mock("./Molecule", () => ({ default: () => <div>Viewer</div> }));
 const caps = {
   user: "alice",
   models: ["Lab model"],
@@ -186,9 +186,11 @@ test("a rejected provider request preserves attachments and allows recovery", as
   });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await screen.findByText("Provider unavailable");
-  expect(
-    screen.getByRole("button", { name: "New conversation" }),
-  ).toBeEnabled();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "New conversation" }),
+    ).toBeEnabled(),
+  );
   expect(screen.getByLabelText("Message")).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await waitFor(() => expect(submissions).toHaveLength(2));
