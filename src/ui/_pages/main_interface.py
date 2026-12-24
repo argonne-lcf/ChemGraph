@@ -40,7 +40,7 @@ from ui import alcf_auth
 from ui import artifacts as artifact_utils
 from ui import codex_auth
 from ui import deepagent_policy
-from ui import providers
+from ui import providers, results
 from ui.agent_manager import initialize_agent, transfer_conversation_state
 from ui.provider_widgets import apply_api_key, render_alcf_login, render_codex_login
 from ui.review_cards import allowed_decisions, render_action_card, review_summary
@@ -63,7 +63,6 @@ from ui.message_utils import (
     is_infrared_requested,
     normalize_message_content,
     split_markdown_latex_blocks,
-    strip_viewer_from_report_html,
 )
 from ui.session_utils import (
     conversation_entry_to_messages,
@@ -269,6 +268,11 @@ def _resolve_structured_output_for_model(
 # ---------------------------------------------------------------------------
 
 
+def _return_to_chat():
+    """Show the next exchange even when a follow-up came from Results."""
+    st.session_state.workspace_view = "Chat"
+
+
 def render() -> None:
     """Render the Main Interface page."""
     init_session_state()
@@ -283,16 +287,12 @@ def render() -> None:
     thread_id = config["general"]["thread"]
 
     # ----- Header -----
-    logo_image = first_existing_asset(LOGO_IMAGES)
-    if logo_image:
-        st.image(logo_image, width=320)
-    else:
-        st.title("\U0001f9ea ChemGraph")
-
-    st.markdown("""
-    ChemGraph enables you to perform various **computational chemistry** tasks with
-    natural-language queries using AI agents.
-    """)
+    if not st.session_state.conversation_history:
+        logo_image = first_existing_asset(LOGO_IMAGES)
+        if logo_image:
+            st.image(logo_image, width=320)
+        else:
+            st.title("ChemGraph")
 
     # ----- First-run setup -----
     if _render_first_run_setup(config):
@@ -365,14 +365,24 @@ def render() -> None:
         selected_base_url,
     )
 
-    # ----- Conversation history -----
-    _render_conversation_history(thread_id)
-
-    # ----- Pending interrupt display -----
-    _render_pending_interrupt()
-
-    # ----- Example queries -----
-    _render_example_queries(config, selected_model)
+    history = st.session_state.conversation_history
+    items = results.collect_results(
+        history, lambda entry: _extract_final_answer(extract_messages_from_result(entry["result"]))
+    )
+    show_results = False
+    if items and st.session_state.pending_human_question is None:
+        view = st.segmented_control(
+            "Workspace", ["Chat", "Results"], default="Chat", label_visibility="collapsed",
+            format_func=lambda v: f"Results ({len(items)})" if v == "Results" else v,
+            key="workspace_view",
+        )
+        show_results = view == "Results"
+    if show_results:
+        results.render_results(items)
+    else:
+        _render_conversation_history(thread_id)
+        _render_pending_interrupt()
+        _render_example_queries(config, selected_model)
 
     # ----- Chat input (handles both normal queries and interrupt responses) -----
     is_interrupt = st.session_state.pending_human_question is not None
@@ -384,6 +394,7 @@ def render() -> None:
             "or data files with the paperclip)..."
         ),
         accept_file="multiple",
+        on_submit=_return_to_chat,
     )
 
     # Check for example query submitted via button click
@@ -1266,8 +1277,7 @@ def _render_single_exchange(idx: int, entry: dict, thread_id: int) -> None:
             reports = artifact_kinds.get(artifact_utils.REPORTS, [])
             html_filename = reports[-1] if reports else None
             if html_filename is None:
-                # Reports written to an absolute path outside the log dir
-                # are not in the manifest; accept them when they exist.
+                # A legacy absolute reference must still pass the session path check.
                 candidate = find_html_filename(messages)
                 if (
                     candidate
@@ -1484,12 +1494,10 @@ def _render_html_report(
     """
     with st.expander("\U0001f4ca Report", expanded=False):
         try:
-            resolved_html = _resolve_artifact_path(
-                html_filename,
-                _artifact_log_dir(messages, entry),
+            report = results.Result(
+                idx, entry.get("query", ""), html_filename, _artifact_log_dir(messages, entry)
             )
-            with open(resolved_html, "r", encoding="utf-8") as f:
-                html_content = f.read()
+            html_content = report.read().decode("utf-8")
 
             report_structure = extract_xyz_from_report_html(html_content)
             if report_structure:
@@ -1499,17 +1507,24 @@ def _render_html_report(
                     title=f"Molecular Structure (Report {idx})",
                 )
 
-            cleaned_html = strip_viewer_from_report_html(html_content)
             st.download_button(
                 "Download HTML Report",
                 data=html_content,
-                file_name=Path(resolved_html).name,
+                file_name=Path(html_filename).name,
                 mime="text/html",
                 key=f"download_report_{idx}",
             )
-            st.components.v1.html(cleaned_html, height=600, scrolling=True)
+            if html_filename in (entry.get("artifacts") or []):
+                st.caption("Open Results to inspect the source or run the interactive page.")
         except FileNotFoundError:
-            st.warning(f"HTML file '{html_filename}' not found")
+            path = Path(html_filename)
+            if path.is_absolute() and path.is_file():
+                st.warning(
+                    "This report was saved outside this conversation's folder, so "
+                    f"it can't be shown here. Open it from `{path}`."
+                )
+            else:
+                st.warning(f"HTML file '{html_filename}' not found")
         except Exception as e:
             st.error(f"Error displaying HTML: {e}")
 
@@ -2231,6 +2246,9 @@ def _render_example_queries(config: dict, selected_model: str) -> None:
 
         examples = [
             "What is the SMILES string for caffeine?",
+            "Create an interactive bond length explorer for H₂ with a distance slider. "
+            "Reply with one self-contained html code block using inline CSS, SVG and "
+            "JavaScript, without external resources.",
             f"Optimize the geometry of water molecule using {resolve_default_calculator(config)}",
             "Calculate the infrared spectrum of methanol with xtb calculator",
             "What is the reaction enthalpy of methane combustion using mace_mp",
