@@ -76,5 +76,4 @@ def test_executor_results_reach_the_planner():
             return self
 
     graph = construct_executor_subgraph(Model(responses=["done"]), [], "prompt")
-    fields = graph.get_output_jsonschema()["properties"]
-    assert {"executor_results", "failed_tasks"} <= set(fields)
+    assert {"executor_results", "failed_tasks"} <= set(graph.output_channels)
