@@ -139,3 +139,68 @@ def test_trajectory_step_updates_energy(tmp_path, monkeypatch):
     assert float(app.metric[0].value) == 1.0
     app.slider[0].set_value(2).run()
     assert float(app.metric[0].value) == 2.0
+
+
+def test_agent_state_files_are_not_results(tmp_path):
+    history = [
+        {
+            "query": "q",
+            "artifacts": ["state_thread_1.json", "sub/state_2.json", "output.json"],
+            "log_dir": str(tmp_path),
+        }
+    ]
+    items = results.collect_results(history, lambda entry: "")
+    assert [r.name for r in items] == ["output.json"]
+
+
+def test_structure_keeps_every_frame_and_the_cell():
+    import io
+
+    from ase.build import bulk
+    from ase.io import write
+
+    cell = bulk("Cu", cubic=True)
+    buffer = io.StringIO()
+    write(buffer, [cell, cell * (2, 1, 1)], format="extxyz")
+    frames = results.read_structure(buffer.getvalue().encode())
+    assert [len(a) for a in frames] == [4, 8]
+    assert frames[0].cell.lengths().tolist() == pytest.approx([3.61] * 3)
+    plain = results.read_structure(b"1\nfree = text \"here\nH 0 0 0\n")
+    assert len(plain) == 1 and not plain[0].cell.rank
+
+
+def test_multi_frame_structure_can_be_stepped(tmp_path, monkeypatch):
+    (tmp_path / "path.xyz").write_text("1\n\nH 0 0 0\n1\n\nH 0 0 1\n")
+    shown = []
+    monkeypatch.setattr(
+        results,
+        "display_molecular_structure",
+        lambda numbers, positions, **kw: shown.append(positions[0][2]),
+    )
+
+    def demo(directory):
+        from ui.results import Result, render_results
+
+        render_results([Result(1, "Path", "path.xyz", directory)])
+
+    app = AppTest.from_function(demo, args=(str(tmp_path),), default_timeout=30).run()
+    app.slider[0].set_value(2).run()
+    assert not app.exception
+    assert shown == [0.0, 1.0]
+
+
+def test_report_outside_the_session_says_where_it_is(tmp_path):
+    (tmp_path / "session").mkdir()
+    report = tmp_path / "report.html"
+    report.write_text("<p>ok</p>")
+
+    def demo(path, directory):
+        from ui._pages.main_interface import _render_html_report
+
+        _render_html_report(1, path, [], {"log_dir": directory})
+
+    app = AppTest.from_function(
+        demo, args=(str(report), str(tmp_path / "session")), default_timeout=60
+    ).run()
+    assert not app.exception
+    assert "outside" in app.warning[0].value and str(report) in app.warning[0].value

@@ -1517,7 +1517,14 @@ def _render_html_report(
             if html_filename in (entry.get("artifacts") or []):
                 st.caption("Open Results to inspect the source or run the interactive page.")
         except FileNotFoundError:
-            st.warning(f"HTML file '{html_filename}' not found")
+            path = Path(html_filename)
+            if path.is_absolute() and path.is_file():
+                st.warning(
+                    "This report was saved outside this conversation's folder, so "
+                    f"it can't be shown here. Open it from `{path}`."
+                )
+            else:
+                st.warning(f"HTML file '{html_filename}' not found")
         except Exception as e:
             st.error(f"Error displaying HTML: {e}")
 

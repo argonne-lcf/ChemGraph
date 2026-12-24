@@ -30,6 +30,8 @@ KINDS = {
     ".webp": "Image",
 }
 _HTML = re.compile(r"^```html[ \t]*\r?\n(.*?)^```[ \t]*\r?$", re.M | re.S | re.I)
+# Agent bookkeeping written into the same log directory every turn.
+_INTERNAL = re.compile(r"state_.*\.json|ui_artifacts\.json", re.I)
 
 
 @dataclass(frozen=True)
@@ -76,6 +78,7 @@ def collect_results(history, final_answer):
                 isinstance(name, str)
                 and not Path(name).is_absolute()
                 and Path(name).suffix.lower() in KINDS
+                and not _INTERNAL.fullmatch(Path(name).name)
             ):
                 items.append(Result(turn, query, name, entry.get("log_dir")))
         for i, page in enumerate(_HTML.findall(final_answer(entry)), 1):
@@ -104,6 +107,17 @@ def page_frame(source: str) -> str:
         'style="display:block;border:0;width:100%;height:100vh" '
         f'srcdoc="{html.escape(document, quote=True)}"></iframe>'
     )
+
+
+def read_structure(data: bytes):
+    """Return every frame of an XYZ file, keeping the cell of extended XYZ."""
+    from ase.io import read
+
+    text = data.decode("utf-8-sig")
+    try:
+        return read(io.StringIO(text), format="extxyz", index=":")
+    except Exception:  # Comment lines that only look like extended XYZ.
+        return read(io.StringIO(text), format="xyz", index=":")
 
 
 def _page(data, key):
@@ -196,13 +210,21 @@ def _panel(items, slot, default):
                         title=f"Frame {step + 1} · Panel {'AB'[slot]}",
                     )
             elif item.kind == "Structure":
-                from ase.io import read
-
-                atoms = read(io.StringIO(data.decode()), format="xyz", index=0)
+                frames = read_structure(data)
+                if not frames:
+                    raise ValueError("Empty structure")
+                step = 0
+                if len(frames) > 1:
+                    step = st.slider("Frame", 1, len(frames), key=key) - 1
+                atoms = frames[step]
+                if atoms.cell.rank:
+                    lengths = ", ".join(f"{v:.3f}" for v in atoms.cell.lengths())
+                    angles = ", ".join(f"{v:.1f}" for v in atoms.cell.angles())
+                    st.caption(f"Cell: {lengths} \u00c5; {angles}\u00b0")
                 display_molecular_structure(
                     atoms.numbers.tolist(),
                     atoms.positions.tolist(),
-                    title=f"Structure {'AB'[slot]} · Turn {item.turn}",
+                    title=f"Structure {'AB'[slot]} \u00b7 Turn {item.turn}",
                 )
             else:
                 st.image(data, width="stretch")
