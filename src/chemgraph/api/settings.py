@@ -23,6 +23,13 @@ class ConfigurationError(ValueError):
     """A configuration error whose message is safe to display to an operator."""
 
 
+LOCAL_ONLY = {"local", "access_token", "session_db"}
+
+
+def is_loopback(hostname: str | None) -> bool:
+    return (hostname or "").lower() in {"localhost", "127.0.0.1", "::1"}
+
+
 def validate_url(value: str) -> str:
     try:
         parsed = urlsplit(value)
@@ -90,8 +97,14 @@ class Settings(BaseModel):
     max_user_runs: int = Field(default=2, ge=1)
     clarification_timeout: int = Field(default=900, ge=1)
     user_storage_limit: int = Field(default=1024**3, ge=1)
-    retention_days: int = Field(default=30, ge=1)
+    retention_days: int = Field(default=30, ge=0)  # 0 keeps everything.
     context_limit: int = Field(default=16000, ge=1000)
+    # Set by `chemgraph ui --react`, never from the environment: one person on
+    # their own computer, with the same tools and history as the CLI.
+    local: bool = False
+    # Left out of the settings that worker processes receive.
+    access_token: str | None = Field(default=None, exclude=True, repr=False)
+    session_db: str | None = None
 
     @field_validator("providers")
     @classmethod
@@ -110,6 +123,14 @@ class Settings(BaseModel):
         self.public_origin = validate_url(self.public_origin)
         if urlsplit(self.public_origin).path:
             raise ValueError("public_origin must not include a path.")
+        loopback = is_loopback(urlsplit(self.public_origin).hostname)
+        if self.dev_user and not self.demo and not loopback:
+            # It would replace every gateway identity with one shared user.
+            raise ConfigurationError(
+                "dev_user is for local use only. Unset it when public_origin is not localhost."
+            )
+        if self.local and not (loopback and self.dev_user):
+            raise ConfigurationError("Local mode needs a localhost origin and a user.")
         allowed = {"emt", "mace_mp", "mace_off", "mace_polar"}
         if not self.calculators or not set(self.calculators) <= allowed:
             raise ValueError(
@@ -122,7 +143,7 @@ class Settings(BaseModel):
         """Read non-secret deployment settings; never expose provider definitions."""
         try:
             values = {}
-            for field in cls.model_fields:
+            for field in set(cls.model_fields) - LOCAL_ONLY:
                 value = os.getenv(f"CHEMGRAPH_WEB_{field.upper()}")
                 if value is not None:
                     values[field] = (

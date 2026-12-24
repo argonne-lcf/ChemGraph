@@ -58,8 +58,15 @@ class Store:
                 "sessions": {
                     "provenance": "TEXT",
                     "last_activity": "REAL NOT NULL DEFAULT 0",
+                    # Messages already in the shared history when a CLI or
+                    # classic UI conversation was continued here.
+                    "imported": "INTEGER NOT NULL DEFAULT 0",
                 },
-                "runs": {"error_code": "TEXT", "waiting_since": "REAL"},
+                "runs": {
+                    "error_code": "TEXT",
+                    "waiting_since": "REAL",
+                    "review": "TEXT",
+                },
             }.items():
                 existing = {
                     row["name"] for row in db.execute(f"PRAGMA table_info({table})")
@@ -143,7 +150,7 @@ class Store:
                     )
             changed = db.execute(
                 "UPDATE runs SET status=?, final_text=?, error=?, error_code=?, question_id=NULL, "
-                "question=NULL,waiting_since=NULL WHERE id=? AND status IN ('queued','running','waiting_for_input'"
+                "question=NULL,review=NULL,waiting_since=NULL WHERE id=? AND status IN ('queued','running','waiting_for_input'"
                 + (",'cancelling'" if status == "cancelled" else "")
                 + ")",
                 (status, text, error, error_code, run_id),
@@ -176,19 +183,29 @@ class Store:
     def register_file(self, session_id, path, kind, run_id=None, name=None):
         path = Path(path).resolve()
         path.relative_to(self.session_dir(session_id).resolve())
-        file_id = str(uuid4())
-        self.execute(
-            "INSERT INTO files VALUES (?,?,?,?,?,?,?)",
-            (
-                file_id,
-                session_id,
-                run_id,
-                name or path.name,
-                str(path.relative_to(self.root)),
-                kind,
-                path.stat().st_size,
-            ),
-        )
+        relative, size = str(path.relative_to(self.root)), path.stat().st_size
+        with self.transaction() as db:
+            existing = db.execute(
+                "SELECT id FROM files WHERE run_id=? AND path=?", (run_id, relative)
+            ).fetchone()
+            if existing:  # Rewritten later in the same run.
+                db.execute(
+                    "UPDATE files SET size=? WHERE id=?", (size, existing["id"])
+                )
+                return existing["id"]
+            file_id = str(uuid4())
+            db.execute(
+                "INSERT INTO files VALUES (?,?,?,?,?,?,?)",
+                (
+                    file_id,
+                    session_id,
+                    run_id,
+                    name or path.name,
+                    relative,
+                    kind,
+                    size,
+                ),
+            )
         return file_id
 
     def file_path(self, record):
@@ -229,6 +246,24 @@ class Store:
         ).fetchone()[0]
         return total
 
+    def delete_session(self, db, session_id):
+        """Remove one conversation with its files, runs and agent memory."""
+        for folder in (
+            self.session_dir(session_id),
+            self.root / "diagnostics" / session_id,
+        ):
+            if folder.exists():
+                shutil.rmtree(folder)
+        for path in (self.root / "memory").glob(f"{session_id}.db*"):
+            path.unlink(missing_ok=True)
+        db.execute("DELETE FROM files WHERE session_id=?", (session_id,))
+        db.execute(
+            "DELETE FROM events WHERE run_id IN (SELECT id FROM runs WHERE session_id=?)",
+            (session_id,),
+        )
+        db.execute("DELETE FROM runs WHERE session_id=?", (session_id,))
+        db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
+
     def cleanup(self, retention_days):
         """Remove inactive conversations, including files and agent memory."""
         cutoff = time.time() - retention_days * 86400
@@ -238,20 +273,5 @@ class Store:
                 (cutoff,),
             ).fetchall()
             for row in rows:
-                session_id = row["id"]
-                workspace = self.session_dir(session_id)
-                if workspace.exists():
-                    shutil.rmtree(workspace)
-                diagnostics = self.root / "diagnostics" / session_id
-                if diagnostics.exists():
-                    shutil.rmtree(diagnostics)
-                for path in (self.root / "memory").glob(f"{session_id}.db*"):
-                    path.unlink(missing_ok=True)
-                db.execute("DELETE FROM files WHERE session_id=?", (session_id,))
-                db.execute(
-                    "DELETE FROM events WHERE run_id IN (SELECT id FROM runs WHERE session_id=?)",
-                    (session_id,),
-                )
-                db.execute("DELETE FROM runs WHERE session_id=?", (session_id,))
-                db.execute("DELETE FROM sessions WHERE id=?", (session_id,))
+                self.delete_session(db, row["id"])
         return len(rows)

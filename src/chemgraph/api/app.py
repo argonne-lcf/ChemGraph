@@ -4,24 +4,28 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path, PureWindowsPath
 import sqlite3
 import time
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (
     FileResponse,
+    HTMLResponse,
     JSONResponse,
     PlainTextResponse,
     StreamingResponse,
 )
 from pydantic import BaseModel, Field
 
-from chemgraph.api.settings import Settings
+from chemgraph.api import viewers
+from chemgraph.api.settings import ConfigurationError, Settings
 from chemgraph.api.providers import model_status, provenance, session_status
 from chemgraph.api.store import Store, TERMINAL
 from chemgraph.api.worker import Supervisor
@@ -38,17 +42,56 @@ class RunInput(BaseModel):
     attachments: list[UUID] = Field(default_factory=list, max_length=10)
 
 
+class Decision(BaseModel):
+    type: Literal["approve", "reject"]
+    message: str = Field(default="", max_length=20000)
+
+
 class HumanResponse(BaseModel):
     question_id: UUID
-    answer: str = Field(min_length=1, max_length=20000)
+    answer: str = Field(default="", max_length=20000)
+    decisions: list[Decision] | None = Field(default=None, max_length=50)
+
+
+class SessionChange(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+def review_answer(review: list[dict], data: HumanResponse) -> tuple[str, str]:
+    """Check one decision per action; return the resume value and its summary."""
+    decisions = data.decisions or []
+    if len(decisions) != len(review):
+        raise HTTPException(422, "Approve or reject every action.")
+    chosen, summary = [], []
+    for action, decision in zip(review, decisions):
+        if decision.type not in action["decisions"]:
+            raise HTTPException(422, f"This action can't be {decision.type}ed.")
+        item = {"type": decision.type}
+        if decision.type == "reject" and decision.message.strip():
+            item["message"] = decision.message.strip()
+        chosen.append(item)
+        verb = "Approved" if decision.type == "approve" else "Rejected"
+        summary.append(f"{verb}: {action['summary']}")
+    return json.dumps({"decisions": chosen}), "\n".join(summary)
 
 
 def create_app(settings: Settings | None = None, *, start_workers=True) -> FastAPI:
     """Application factory; worker startup can be disabled in hermetic API tests."""
     settings = settings or Settings.from_env()
+    if settings.local and not settings.access_token:
+        raise ConfigurationError("Local mode needs an access token.")
     model_status(settings)  # Invalid routes fail before creating storage/workers.
     store = Store(settings.data_dir)
-    supervisor = Supervisor(store, settings)
+    providers = access = history = None
+    if settings.local:
+        from chemgraph.api import local, local_routes
+
+        providers = local.LocalProviders(store.root)
+        access = local_routes.LocalAccess(settings)
+        history = local_routes.History(settings.session_db)
+    supervisor = Supervisor(
+        store, settings, providers.secrets_for if providers else None
+    )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -59,6 +102,9 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
         finally:
             if start_workers:
                 await supervisor.stop()
+            if settings.local:
+                app.state.connections.close()
+                app.state.jobs.close()
 
     app = FastAPI(
         title="ChemGraph Web API",
@@ -92,6 +138,8 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
 
     @app.middleware("http")
     async def gateway_identity(request: Request, call_next):
+        if access is not None and (rejected := access.reject(request)):
+            return rejected
         if request.url.path == "/healthz":
             return await call_next(request)
         identity = (
@@ -110,7 +158,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
             )
         request.state.owner = hashlib.sha256(identity.encode()).hexdigest()
         request.state.identity = identity
-        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if access is None and request.method not in {"GET", "HEAD", "OPTIONS"}:
             # Browser mutations must be JSON/binary fetches from this origin.
             if request.headers.get("Origin") != settings.public_origin.rstrip("/"):
                 return JSONResponse(
@@ -123,7 +171,8 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
                     status_code=403,
                 )
         response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
+        if not request.url.path.startswith(("/assets/", "/vendor/")):
+            response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
@@ -135,6 +184,40 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
         if row is None:
             raise HTTPException(404, "Conversation not found.")
         return row
+
+    def readiness_of(session):
+        if providers is not None:
+            return providers.model_status(session["model"])
+        return session_status(settings, session)
+
+    def adopt(request, session_id):
+        """Continue a CLI or classic UI conversation here, keeping its ID."""
+        saved = history.get(session_id) if history else None
+        if saved is None or store.one(
+            "SELECT 1 FROM sessions WHERE id=?", (session_id,)
+        ):
+            return
+        workflow = saved.workflow_type
+        store.execute(
+            "INSERT OR IGNORE INTO sessions(id,owner,model,workflow,title,created,last_activity,imported) VALUES (?,?,?,?,?,?,?,?)",
+            (
+                session_id,
+                request.state.owner,
+                saved.model_name,
+                workflow if workflow in allowed_workflows() else "single_agent",
+                saved.title or "Untitled conversation",
+                saved.created_at.astimezone(timezone.utc).isoformat(),
+                time.time(),
+                len(saved.messages),
+            ),
+        )
+
+    def allowed_workflows():
+        if settings.local:
+            from chemgraph.api.local import workflows
+
+            return workflows()
+        return ["single_agent", "multi_agent"]
 
     def owned_run(request, run_id):
         row = store.one(
@@ -162,7 +245,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
         return {key: row[key] for key in ("id", "name", "kind", "size", "run_id")} | {
             "url": f"/api/v1/artifacts/{row['id']}/content",
             "preview_url": f"/api/v1/artifacts/{row['id']}/structure"
-            if Path(row["name"]).suffix.lower() in {".xyz", ".pdb", ".cif", ".traj"}
+            if viewers.is_structure(row["name"])
             else None,
         }
 
@@ -191,6 +274,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
             for file_id in json.loads(row["attachments"])
             if (f := store.one("SELECT * FROM files WHERE id=?", (file_id,)))
         ]
+        data["review"] = json.loads(row["review"]) if row["review"] else None
         data["responses"] = [
             json.loads(e["data"])
             for e in store.rows(
@@ -217,7 +301,8 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
             "user": request.state.identity,
             "models": ["demo"] if settings.demo else list(settings.providers),
             "model_status": model_status(settings),
-            "workflows": ["single_agent", "multi_agent"],
+            "workflows": allowed_workflows(),
+            "local": settings.local,
             "calculators": settings.calculators,
             "upload_limit": settings.upload_limit,
             "demo": settings.demo,
@@ -225,20 +310,35 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
 
     @app.get("/api/v1/sessions")
     def sessions(request: Request):
-        return store.rows(
-            "SELECT id,model,workflow,title,created FROM sessions WHERE owner=? ORDER BY created DESC",
+        rows = store.rows(
+            "SELECT s.id,s.model,s.workflow,s.title,s.created,s.last_activity,"
+            "(SELECT r.status FROM runs r WHERE r.session_id=s.id ORDER BY r.created DESC LIMIT 1) AS status "
+            "FROM sessions s WHERE s.owner=? ORDER BY s.last_activity DESC",
             (request.state.owner,),
         )
+        for row in rows:
+            row["updated"] = datetime.fromtimestamp(
+                row.pop("last_activity"), timezone.utc
+            ).isoformat()
+        if history:
+            rows += history.summaries({row["id"] for row in rows})
+            rows.sort(
+                key=lambda row: datetime.fromisoformat(row["updated"]), reverse=True
+            )
+        return rows
 
     @app.post("/api/v1/sessions", status_code=201)
     def create_session(data: SessionInput, request: Request):
         models = {"demo"} if settings.demo else settings.providers
-        if data.model not in models or data.workflow not in {
-            "single_agent",
-            "multi_agent",
-        }:
+        if (
+            not settings.local and data.model not in models
+        ) or data.workflow not in allowed_workflows():
             raise HTTPException(422, "Choose an approved model and workflow.")
-        readiness = model_status(settings)[data.model]
+        readiness = (
+            providers.model_status(data.model)
+            if settings.local
+            else model_status(settings)[data.model]
+        )
         if not readiness["configured"]:
             raise HTTPException(
                 503, {"code": readiness["code"], "message": readiness["message"]}
@@ -252,7 +352,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
                 data.model,
                 data.workflow,
                 "New conversation",
-                provenance(settings, data.model),
+                None if settings.local else provenance(settings, data.model),
                 time.time(),
             ),
         )
@@ -265,11 +365,34 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
 
     @app.get("/api/v1/sessions/{session_id}")
     def session_detail(session_id: str, request: Request):
+        # Looking at an older conversation does not copy it.
+        if history and not store.one(
+            "SELECT 1 FROM sessions WHERE id=?", (session_id,)
+        ):
+            saved = history.get(session_id)
+            if saved is None:
+                raise HTTPException(404, "Conversation not found.")
+            view = {
+                "id": session_id,
+                "title": saved.title or "Untitled conversation",
+                "model": saved.model_name,
+                "workflow": saved.workflow_type,
+                "shared": True,
+            }
+            return {
+                **view,
+                "model_status": readiness_of(view),
+                "runs": history.runs(saved),
+            }
         session = owned_session(request, session_id)
         session.pop("owner")
-        session["model_status"] = session_status(settings, session)
+        session["model_status"] = readiness_of(session)
         session.pop("provenance")
-        session["runs"] = [
+        earlier = []
+        if history and session["imported"]:
+            if saved := history.get(session_id):
+                earlier = history.runs(saved, session["imported"])
+        session["runs"] = earlier + [
             run_view(r)
             for r in store.rows(
                 "SELECT * FROM runs WHERE session_id=? ORDER BY created", (session_id,)
@@ -277,10 +400,36 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
         ]
         return session
 
+    @app.patch("/api/v1/sessions/{session_id}")
+    def rename_session(session_id: str, data: SessionChange, request: Request):
+        adopt(request, session_id)
+        owned_session(request, session_id)
+        store.execute(
+            "UPDATE sessions SET title=? WHERE id=?", (data.title.strip(), session_id)
+        )
+        if history:
+            history.rename(session_id, data.title.strip())
+        return {"id": session_id, "title": data.title.strip()}
+
+    @app.delete("/api/v1/sessions/{session_id}", status_code=204)
+    def delete_session(session_id: str, request: Request):
+        adopt(request, session_id)
+        owned_session(request, session_id)
+        with store.transaction() as db:
+            if db.execute(
+                "SELECT 1 FROM runs WHERE session_id=? AND status IN ('queued','running','waiting_for_input','cancelling')",
+                (session_id,),
+            ).fetchone():
+                raise HTTPException(409, "Stop the current run first.")
+            store.delete_session(db, session_id)
+        if history:
+            history.delete(session_id)
+
     @app.post("/api/v1/sessions/{session_id}/uploads", status_code=201)
     async def upload(session_id: str, request: Request, filename: str):
+        adopt(request, session_id)
         session = owned_session(request, session_id)
-        readiness = session_status(settings, session)
+        readiness = readiness_of(session)
         if not readiness["configured"]:
             raise HTTPException(
                 503, {"code": readiness["code"], "message": readiness["message"]}
@@ -288,7 +437,8 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
         name = Path(PureWindowsPath(filename).name).name
         if not name or len(name) > 200 or any(ord(c) < 32 for c in name):
             raise HTTPException(422, "Invalid filename.")
-        if Path(name).suffix.lower() not in {
+        # Local users attach anything; hosted tools read only these types.
+        if not settings.local and Path(name).suffix.lower() not in {
             ".xyz",
             ".pdb",
             ".cif",
@@ -316,7 +466,8 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
                     409, "Wait for the current run before attaching more files."
                 )
             if (
-                store.owner_usage(request.state.owner, db) + expected
+                not settings.local
+                and store.owner_usage(request.state.owner, db) + expected
                 > settings.user_storage_limit
             ):
                 raise HTTPException(
@@ -371,6 +522,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
 
     @app.post("/api/v1/sessions/{session_id}/runs", status_code=202)
     def submit(session_id: str, data: RunInput, request: Request):
+        adopt(request, session_id)
         session = owned_session(request, session_id)
         if not data.query.strip():
             raise HTTPException(
@@ -396,7 +548,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
                     409, "This request ID was already used for a different submission."
                 )
             return run_view(previous)
-        readiness = session_status(settings, session)
+        readiness = readiness_of(session)
         if not readiness["configured"]:
             raise HTTPException(
                 503, {"code": readiness["code"], "message": readiness["message"]}
@@ -453,7 +605,8 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
                         },
                     )
                 if (
-                    store.owner_usage(request.state.owner, db)
+                    not settings.local
+                    and store.owner_usage(request.state.owner, db)
                     + len(data.query.encode())
                     > settings.user_storage_limit
                 ):
@@ -520,8 +673,12 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
 
     @app.post("/api/v1/runs/{run_id}/response", status_code=202)
     def respond(run_id: str, data: HumanResponse, request: Request):
-        owned_run(request, run_id)
-        if not data.answer.strip():
+        review = owned_run(request, run_id)["review"]
+        if review:
+            answer, summary = review_answer(json.loads(review), data)
+        elif data.answer.strip():
+            answer = summary = data.answer
+        else:
             raise HTTPException(422, "A response must not be blank.")
         with store.transaction() as db:
             row = db.execute(
@@ -529,7 +686,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
             ).fetchone()
             changed = db.execute(
                 "UPDATE runs SET answer=? WHERE id=? AND question_id=? AND answer IS NULL AND status='waiting_for_input'",
-                (data.answer, run_id, str(data.question_id)),
+                (answer, run_id, str(data.question_id)),
             ).rowcount
             if not changed:
                 raise HTTPException(
@@ -541,7 +698,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
                 (
                     run_id,
                     "human_response",
-                    json.dumps({"question": row["question"], "answer": data.answer}),
+                    json.dumps({"question": row["question"], "answer": summary}),
                 ),
             )
             db.execute(
@@ -585,11 +742,18 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
         )
 
     @app.get("/api/v1/artifacts/{file_id}/content")
-    def download(file_id: str, request: Request):
+    def download(file_id: str, request: Request, inline: bool = False):
         row, path = owned_file(request, file_id)
+        media_type = viewers.INLINE.get(path.suffix.lower())
+        if inline and media_type:
+            return FileResponse(
+                path,
+                media_type=media_type,
+                headers={"Content-Security-Policy": "sandbox; default-src 'none'"},
+            )
         return FileResponse(
             path,
-            filename=row["name"],
+            filename=Path(row["name"]).name,
             media_type="application/octet-stream",
             headers={"Content-Security-Policy": "sandbox"},
         )
@@ -608,5 +772,61 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
                 422,
                 "Unable to preview this structure. Download the original artifact instead.",
             ) from None
+
+    @app.get("/api/v1/artifacts/{file_id}/frames")
+    def frames(file_id: str, request: Request):
+        _, path = owned_file(request, file_id)
+        if path.stat().st_size > max(settings.upload_limit, 512 * 1024 * 1024):
+            raise HTTPException(413, "This file is too large to preview.")
+        try:
+            return viewers.structure_data(path)
+        except Exception:
+            raise HTTPException(
+                422, "This file could not be read as a structure. Download it instead."
+            ) from None
+
+    @app.get("/api/v1/runs/{run_id}/spectra")
+    def run_spectra(run_id: str, request: Request):
+        owned_run(request, run_id)
+        files = store.rows("SELECT * FROM files WHERE run_id=?", (run_id,))
+        try:
+            return viewers.spectra(files, store.file_path)
+        except (OSError, ValueError):
+            return []
+
+    @app.get("/api/v1/artifacts/{file_id}/page")
+    def page(file_id: str, request: Request, network: bool = False):
+        """Serve an agent-written page to a sandboxed frame."""
+        row, path = owned_file(request, file_id)
+        if path.suffix.lower() not in {".html", ".htm"}:
+            raise HTTPException(422, "This file is not a web page.")
+        if path.stat().st_size > 32 * 1024 * 1024:
+            raise HTTPException(413, "This page is too large to show.")
+        if network and not settings.local:
+            raise HTTPException(403, "Pages can't use the internet here.")
+        origin = (
+            f"http://{request.headers['Host']}"
+            if settings.local
+            else settings.public_origin
+        )
+        source, _ = viewers.page_source(
+            path.read_text(encoding="utf-8", errors="replace"), origin
+        )
+        return HTMLResponse(
+            source,
+            headers={
+                "Content-Security-Policy": viewers.page_policy(origin, network),
+                "Referrer-Policy": "no-referrer",
+            },
+        )
+
+    @app.get("/api/v1/artifacts/{file_id}/page-info")
+    def page_info(file_id: str, request: Request):
+        _, path = owned_file(request, file_id)
+        source = path.read_text(encoding="utf-8", errors="replace")
+        return {"needs_internet": viewers.page_source(source, "http://localhost")[1]}
+
+    if settings.local:
+        local_routes.add_local_routes(app, store, settings, providers, access)
 
     return app

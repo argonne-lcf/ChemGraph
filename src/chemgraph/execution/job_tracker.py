@@ -521,7 +521,9 @@ class JobTracker:
         already_done = 0
         for t in batch.tasks:
             if t.future is None:
-                already_done += 1
+                # Reloaded from disk. Without a cached result it may still be
+                # running remotely, where it cannot be cancelled from here.
+                already_done += t.result is not None
             elif t.future.done():
                 already_done += 1
             elif t.future.cancel():

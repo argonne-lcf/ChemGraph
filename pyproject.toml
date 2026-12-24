@@ -167,6 +167,8 @@ where = ["src/"]
 [tool.setuptools.package-data]
 "chemgraph.skills" = ["*/SKILL.md", "*/references/*.md", "*/assets/*", "*/scripts/*"]
 "chemgraph.eval" = ["data/*.json"]
+# The built browser app; see frontend/ and chemgraph.api.launcher.
+"chemgraph.api" = ["static/**/*"]
 # ocsr_models reads ocsr_registry.json through importlib.resources, so it has to ship.
 "chemgraph.tools" = ["ocsr_registry.json"]
 "chemgraph.tools.files.template_graspa_sycl" = ["*.def", "simulation.input"]

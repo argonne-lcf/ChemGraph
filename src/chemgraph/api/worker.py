@@ -13,14 +13,25 @@ from chemgraph.api.settings import Settings
 from chemgraph.api.store import Store
 from chemgraph.api.providers import credentials, session_status
 from chemgraph.api.errors import public_error, RunStopped, StorageLimit
+from chemgraph.api.jobs import job_ids
+from chemgraph.api.outputs import OutputWatcher, extract_pages, kind_of
 
 logger = logging.getLogger(__name__)
 
+USAGE_INTERVAL = 10  # Seconds between storage checks; each one walks the files.
+
 
 def execute_run(
-    root: str, run_id: str, settings_data: dict, parent_pid: int | None = None
+    root: str,
+    run_id: str,
+    settings_data: dict,
+    parent_pid: int | None = None,
+    secrets: dict | None = None,
 ):
     """Spawn entry point. Only primitive values cross the process boundary."""
+    if parent_pid is not None and hasattr(os, "setsid"):
+        # Own process group, so cancelling also stops calculators and pools.
+        os.setsid()
     if parent_pid is not None:
         import threading
 
@@ -29,6 +40,7 @@ def execute_run(
                 time.sleep(1)
             # A killed API cannot join its workers. Stop this worker rather than
             # leaving an orphan calculation running after restart recovery.
+            Supervisor.kill_group(os.getpid())
             os._exit(1)
 
         threading.Thread(target=watch_parent, daemon=True).start()
@@ -37,10 +49,16 @@ def execute_run(
     run = store.one("SELECT * FROM runs WHERE id=?", (run_id,))
     session = store.one("SELECT * FROM sessions WHERE id=?", (run["session_id"],))
     workspace = store.session_dir(session["id"])
-    turn_dir = workspace / run_id
+    # Local turns share one folder, like the CLI, so "now optimize that" works.
+    turn_dir = workspace / ("files" if settings.local else run_id)
     turn_dir.mkdir(parents=True, exist_ok=True)
     os.chdir(turn_dir)
+    if settings.local:
+        # Agents print their whole transcript. Keep it out of the terminal.
+        with open(workspace / "transcript.log", "ab") as log:
+            os.dup2(log.fileno(), 1)
     os.environ["CHEMGRAPH_LOG_DIR"] = str(turn_dir)
+    os.environ.update(secrets or {})
     if not store.execute(
         "UPDATE runs SET status='running' WHERE id=? AND status IN ('queued','running')",
         (run_id,),
@@ -48,14 +66,20 @@ def execute_run(
         return
     store.event(run_id, "status", {"status": "running"})
 
+    usage_checked = 0.0
+
     def guard():
+        nonlocal usage_checked
         row = store.one("SELECT status FROM runs WHERE id=?", (run_id,))
         if row["status"] not in {"running", "waiting_for_input"}:
             raise RunStopped()
+        if settings.local or time.monotonic() - usage_checked < USAGE_INTERVAL:
+            return
         if store.owner_usage(session["owner"]) > settings.user_storage_limit:
             raise StorageLimit()
+        usage_checked = time.monotonic()
 
-    secret_values = []
+    secret_values = [value for value in (secrets or {}).values() if len(value) > 7]
     for provider in settings.providers.values():
         try:
             key = credentials(provider).api_key
@@ -70,12 +94,33 @@ def execute_run(
             text = text.replace(secret, "[redacted]")
         return text
 
-    async def ask(question):
+    async def ask(question, payload=None):
+        import json
+        from chemgraph.agent.interrupts import is_tool_review
+
         question_id = str(uuid4())
+        review = None
+        if is_tool_review(payload):
+            from ui.review_model import action_preview, allowed_decisions
+
+            review = [
+                {
+                    **action_preview(action),
+                    "decisions": allowed_decisions(payload, action.get("name")),
+                }
+                for action in payload["action_requests"]
+            ]
+            question = "Approve before this runs?"
         with store.transaction() as db:
             db.execute(
-                "UPDATE runs SET status='waiting_for_input', question_id=?, question=?, answer=NULL,waiting_since=? WHERE id=? AND status='running'",
-                (question_id, safe_text(question), time.time(), run_id),
+                "UPDATE runs SET status='waiting_for_input', question_id=?, question=?, review=?, answer=NULL,waiting_since=? WHERE id=? AND status='running'",
+                (
+                    question_id,
+                    safe_text(question),
+                    safe_text(json.dumps(review)) if review else None,
+                    time.time(),
+                    run_id,
+                ),
             )
         store.event(run_id, "status", {"status": "waiting_for_input"})
         while True:
@@ -83,11 +128,11 @@ def execute_run(
             row = store.one("SELECT answer FROM runs WHERE id=?", (run_id,))
             if row["answer"] is not None:
                 store.execute(
-                    "UPDATE runs SET status='running', question_id=NULL, question=NULL,waiting_since=NULL WHERE id=? AND status='waiting_for_input'",
+                    "UPDATE runs SET status='running', question_id=NULL, question=NULL,review=NULL,waiting_since=NULL WHERE id=? AND status='waiting_for_input'",
                     (run_id,),
                 )
                 store.event(run_id, "status", {"status": "running"})
-                return row["answer"]
+                return json.loads(row["answer"]) if review else row["answer"]
             await asyncio.sleep(0.2)
 
     def event(kind, payload):
@@ -100,16 +145,67 @@ def execute_run(
             "llm_call_started",
             "llm_call_finished",
         }:
-            store.event(
-                run_id,
-                "progress",
-                {
-                    "kind": kind,
-                    "tool": safe_text(payload["tool_name"])
-                    if payload.get("tool_name")
-                    else None,
-                },
+            data = {
+                "kind": kind,
+                "tool": safe_text(payload["tool_name"])
+                if payload.get("tool_name")
+                else None,
+            }
+            if settings.local:
+                # Reasons and arguments belong to the person at this computer.
+                for source, target in (
+                    ("reason", "reason"),
+                    ("arguments", "arguments"),
+                    ("error", "error"),
+                    ("call_id", "call"),
+                ):
+                    if payload.get(source):
+                        data[target] = safe_text(payload[source])[:2000]
+            store.event(run_id, "progress", data)
+            if watcher and kind in {"tool_call_finished", "tool_call_failed"}:
+                watcher.scan()
+                for native_id in job_ids(str(payload.get("result") or "")[:200000]):
+                    store.execute(
+                        "INSERT OR IGNORE INTO job_links VALUES (?,?)",
+                        (native_id, run_id),
+                    )
+
+    async def run_local():
+        import json
+        from chemgraph.api.local import local_agent
+        from chemgraph.api.memory import WebSessionStore
+
+        memory = WebSessionStore(
+            settings.session_db, run["query"], settings.context_limit
+        )
+        with memory._connect() as db:
+            previous = db.execute(
+                "SELECT 1 FROM sessions WHERE session_id=?", (session["id"],)
+            ).fetchone()
+        diagnostic_dir = store.root / "diagnostics" / session["id"] / run_id
+        diagnostic_dir.mkdir(parents=True, exist_ok=True)
+        agent = local_agent(
+            session,
+            root=store.root,
+            memory=memory,
+            log_dir=diagnostic_dir,
+            ask=ask,
+            event=event,
+        )
+        agent.uuid = session["id"]
+        agent._session_created = previous is not None
+        query = run["query"]
+        if attachments := json.loads(run["attachments"]):
+            query += "\n\nAttached files:\n" + "\n".join(
+                str(
+                    store.file_path(
+                        store.one("SELECT * FROM files WHERE id=?", (file_id,))
+                    )
+                )
+                for file_id in attachments
             )
+        result = await agent.run(query, resume_from=session["id"] if previous else None)
+        return message_text(result)
 
     async def run_agent():
         import json
@@ -164,20 +260,24 @@ def execute_run(
             )
         query += f"\n\nApproved calculators: {', '.join(settings.calculators)}. Write new outputs in {turn_dir}."
         result = await agent.run(query, resume_from=session["id"] if previous else None)
-        content = getattr(result, "content", result)
-        if isinstance(content, list):
-            return "\n".join(
-                part.get("text", "") for part in content if isinstance(part, dict)
-            )
-        return str(content)
+        return message_text(result)
 
     published = set()
+
+    def register(path, name=None):
+        name = name or path.name
+        store.register_file(session["id"], path, kind_of(name), run_id, name=name)
+        store.event(run_id, "files", {"name": name})
+
+    watcher = OutputWatcher(turn_dir, register) if settings.local else None
 
     def publish(path):
         path = Path(path).resolve()
         path.relative_to(turn_dir.resolve())
-        if path.is_file() and not path.is_symlink():
+        if path.is_file() and not path.is_symlink() and path not in published:
+            # Registered at once, so a later failure cannot hide the result.
             published.add(path)
+            register(path)
 
     try:
         if settings.demo:
@@ -186,29 +286,42 @@ def execute_run(
             for name in ("copper.xyz", "copper_opt.traj"):
                 publish(turn_dir / name)
         else:
-            text = asyncio.run(run_agent())
-        from ui.artifacts import classify_artifacts
-
+            text = asyncio.run(run_local() if settings.local else run_agent())
         guard()
-        kinds = classify_artifacts([p.name for p in published])
-        by_name = {name: kind for kind, names in kinds.items() for name in names}
-        for path in sorted(published):
-            store.register_file(
-                session["id"], path, by_name.get(path.name, "data"), run_id
-            )
+        text, pages = extract_pages(text)
+        for number, page in enumerate(pages, 1):
+            path = turn_dir / f"page_{run_id[:8]}_{number}.html"
+            path.write_text(page, encoding="utf-8")
+            if watcher is None:
+                publish(path)
+        if watcher:
+            watcher.scan()
         # Display transcript paths as opaque relative names, not host paths.
         store.finish(run_id, "completed", text=safe_text(text))
     except RunStopped:
         pass  # The supervisor finalizes cancellation after joining the process.
     except Exception as exc:
         logger.exception("Web run %s failed", run_id)
+        if watcher:
+            watcher.scan()
         code, message = public_error(exc)
+        if settings.local and code == "calculation_failed":
+            message = f"{type(exc).__name__}: {safe_text(exc)}"[:2000]
         store.finish(
             run_id,
             "failed",
             error=message,
             error_code=code,
         )
+
+
+def message_text(result) -> str:
+    content = getattr(result, "content", result)
+    if isinstance(content, list):
+        return "\n".join(
+            part.get("text", "") for part in content if isinstance(part, dict)
+        )
+    return str(content)
 
 
 async def demo_run(turn_dir, query, ask, event):
@@ -232,22 +345,34 @@ async def demo_run(turn_dir, query, ask, event):
     return f"Demo calculation complete. The copper dimer has a potential energy of **{atoms.get_potential_energy():.4f} eV** using EMT. Inspect the structure and optimization trajectory in Results."
 
 
+def lock_file(handle):
+    """Take a non-blocking exclusive lock, or raise OSError."""
+    try:
+        import fcntl
+    except ImportError:  # Windows
+        import msvcrt
+
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 class Supervisor:
     """Bounded process scheduler with durable queued work and explicit recovery."""
 
-    def __init__(self, store: Store, settings: Settings):
+    def __init__(self, store: Store, settings: Settings, secrets_for=None):
         self.store, self.settings = store, settings
+        self.secrets_for = secrets_for or (lambda model: None)
         self.children = {}
+        self.usage_checked = {}
         self.task = None
 
     async def start(self):
         # The service is intentionally single-process. Prevent a second API
         # instance from interrupting live runs or executing queued work twice.
-        import fcntl
-
         self.lock = open(self.store.root / "server.lock", "a")
         try:
-            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_file(self.lock)
         except OSError:
             self.lock.close()
             raise RuntimeError(
@@ -275,13 +400,38 @@ class Supervisor:
         self.lock.close()
 
     @staticmethod
-    def terminate(process):
+    def kill_group(pid, force=False):
+        """Signal a worker's group. Never signals the API's own group."""
+        import signal
+
+        if not hasattr(os, "killpg"):
+            return
+        try:
+            os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass  # Already gone, or stopped before it had its own group.
+
+    @classmethod
+    def terminate(cls, process):
         if process.is_alive():
+            cls.kill_group(process.pid)
             process.terminate()
         process.join(timeout=2)
+        # Calculators may ignore the first signal or outlive their worker.
+        cls.kill_group(process.pid, force=True)
         if process.is_alive():
             process.kill()
             process.join()
+
+    async def over_quota(self, run_id, owner):
+        if (
+            self.settings.local
+            or time.monotonic() - self.usage_checked.get(run_id, 0) < USAGE_INTERVAL
+        ):
+            return False
+        self.usage_checked[run_id] = time.monotonic()
+        used = await asyncio.to_thread(self.store.owner_usage, owner)
+        return used > self.settings.user_storage_limit
 
     async def loop(self):
         import multiprocessing
@@ -289,7 +439,10 @@ class Supervisor:
         context = multiprocessing.get_context("spawn")
         last_cleanup = 0
         while True:
-            if time.monotonic() - last_cleanup > 3600:
+            if (
+                self.settings.retention_days
+                and time.monotonic() - last_cleanup > 3600
+            ):
                 await asyncio.to_thread(
                     self.store.cleanup, self.settings.retention_days
                 )
@@ -306,10 +459,7 @@ class Supervisor:
                     > self.settings.clarification_timeout
                 )
                 cancelled = row["status"] == "cancelling"
-                over_quota = (
-                    await asyncio.to_thread(self.store.owner_usage, row["owner"])
-                    > self.settings.user_storage_limit
-                )
+                over_quota = await self.over_quota(run_id, row["owner"])
                 if (
                     row["status"] in {"completed", "failed", "interrupted", "cancelled"}
                     or not process.is_alive()
@@ -339,18 +489,23 @@ class Supervisor:
                         stopped=True,
                     )
                     del self.children[run_id]
+                    self.usage_checked.pop(run_id, None)
             for row in self.store.rows(
-                "SELECT r.id,s.owner FROM runs r JOIN sessions s ON s.id=r.session_id WHERE r.status='queued' ORDER BY r.created"
+                "SELECT r.id,s.owner,s.model FROM runs r JOIN sessions s ON s.id=r.session_id WHERE r.status='queued' ORDER BY r.created"
             ):
                 if len(self.children) >= self.settings.max_workers:
                     break
                 if row["id"] in self.children:
                     continue
                 with self.store.transaction() as db:
-                    if db.execute(
-                        "SELECT 1 FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.owner=? AND r.status IN ('running','waiting_for_input','cancelling')",
+                    # Shared deployments run one conversation per user at a
+                    # time, so nobody holds every worker while they wait.
+                    limit = self.settings.max_user_runs if self.settings.local else 1
+                    busy = db.execute(
+                        "SELECT count(*) FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.owner=? AND r.status IN ('running','waiting_for_input','cancelling')",
                         (row["owner"],),
-                    ).fetchone():
+                    ).fetchone()[0]
+                    if busy >= limit:
                         continue
                     # Claim before spawning, so cancellation cannot race dispatch.
                     if not db.execute(
@@ -365,8 +520,11 @@ class Supervisor:
                         row["id"],
                         self.settings.model_dump(),
                         os.getpid(),
+                        self.secrets_for(row["model"]),
                     ),
-                    daemon=True,
+                    # Daemonic processes may not start the pools that local
+                    # calculation backends need. stop() ends these instead.
+                    daemon=False,
                 )
                 try:
                     process.start()

@@ -361,7 +361,15 @@ Examples:
     # ---- "ui" subcommand ---------------------------------------------------
     ui_parser = subparsers.add_parser(
         "ui",
-        help="Launch the ChemGraph web UI (Streamlit).",
+        help="Launch the ChemGraph web UI.",
+    )
+    ui_parser.add_argument(
+        "--react",
+        action="store_true",
+        help=(
+            "Use the new workspace: results, jobs and connections beside your "
+            "conversations (preview; needs 'chemgraph[web]')."
+        ),
     )
     ui_parser.add_argument(
         "--address",
@@ -369,7 +377,10 @@ Examples:
         help="Bind address (default: localhost).",
     )
     ui_parser.add_argument(
-        "--port", type=int, default=8501, help="Port (default: 8501)."
+        "--port",
+        type=int,
+        default=None,
+        help="Port (default: 8501, or 8510 with --react).",
     )
     ui_parser.add_argument(
         "--headless",
@@ -897,6 +908,29 @@ def main() -> None:
     elif args.command == "models":
         list_models()
 
+    elif args.command == "ui" and args.react:
+        try:
+            from chemgraph.api.launcher import LaunchError, launch
+
+            raise SystemExit(
+                launch(
+                    address=args.address,
+                    port=args.port,
+                    headless=args.headless,
+                    enable_deep_agent=args.enable_deep_agent,
+                    deep_agent_roots=args.deep_agent_root,
+                )
+            )
+        except ImportError as exc:
+            console.print(
+                f"[red]The workspace needs extra packages: {exc}. "
+                "Install with: pip install 'chemgraph\\[web]'[/red]"
+            )
+            raise SystemExit(1)
+        except LaunchError as exc:
+            console.print(f"[red]{exc}[/red]", highlight=False)
+            raise SystemExit(1)
+
     elif args.command == "ui":
         # Lazy import: the ui package needs streamlit, which is optional.
         try:
@@ -910,7 +944,7 @@ def main() -> None:
         raise SystemExit(
             launch(
                 address=args.address,
-                port=args.port,
+                port=args.port or 8501,
                 headless=args.headless,
                 extra_args=_strip_remainder_separator(args.ui_args),
                 enable_deep_agent=args.enable_deep_agent,

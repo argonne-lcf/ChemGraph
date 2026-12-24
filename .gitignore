@@ -49,6 +49,7 @@ frontend/node_modules/
 frontend/test-results/
 frontend/playwright-report/
 frontend/*.tsbuildinfo
+src/chemgraph/api/static/
 combine*
 
 # OpenCode (user-local config; copy from opencode.example.jsonc)

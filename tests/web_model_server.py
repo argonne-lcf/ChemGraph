@@ -41,6 +41,16 @@ def reply(body):
             )
         return {"role": "assistant", "content": content}
 
+    if "Write a page" in text:
+        return {
+            "role": "assistant",
+            "content": "Here it is.\n\n```html\n<h1>Peak width</h1>"
+            "<button onclick=\"this.textContent='Clicked'\">Press</button>"
+            "<p id=out>reading</p><script>try { parent.document.title; "
+            "out.textContent = 'open' } catch { out.textContent = 'isolated' }"
+            "</script>\n```",
+        }
+
     needs_confirmation = (
         "confirm" in text.lower() and "yes, continue" not in text.lower()
     )
@@ -98,10 +108,16 @@ def reply(body):
     )
     if attachment is None:
         raise ValueError("Test requires an attached XYZ structure")
+    # The CLI's tool and the hosted wrapper name their argument differently.
+    schema = next(
+        tool["function"]["parameters"]
+        for tool in body["tools"]
+        if tool["function"]["name"] == "run_ase"
+    )
     return call(
         "run_ase",
         {
-            "ase_input": {
+            "params" if "params" in schema["properties"] else "ase_input": {
                 "input_structure_file": attachment,
                 "output_results_file": "copper-result.json",
                 "driver": "opt",

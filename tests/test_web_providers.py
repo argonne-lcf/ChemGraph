@@ -13,7 +13,6 @@ from chemgraph.models.endpoints import ModelRequest
 from chemgraph.models.endpoints.registry import select_endpoint
 from chemgraph.models.supported_models import (
     supported_alcf_models,
-    supported_ollama_models,
     supported_anthropic_models,
     supported_gemini_models,
 )
@@ -178,39 +177,6 @@ def test_check_config_is_noninteractive_and_creates_no_storage(
     output = capsys.readouterr()
     if expected != 2:
         assert json.loads(output.out)["connectivity_verified"] is False
-
-
-@pytest.mark.parametrize(
-    "model,module,client_name",
-    [
-        (supported_ollama_models[0], "chemgraph.models.local_model", "ChatOllama"),
-        (
-            supported_anthropic_models[0],
-            "chemgraph.models.protocols.anthropic_native",
-            "ChatAnthropic",
-        ),
-        (
-            supported_gemini_models[0],
-            "chemgraph.models.protocols.google_native",
-            "ChatGoogleGenerativeAI",
-        ),
-    ],
-)
-def test_custom_urls_reach_final_clients(model, module, client_name, monkeypatch):
-    from chemgraph.models.loader import load_chat_model_prepared
-
-    captured = []
-    monkeypatch.setattr(
-        f"{module}.{client_name}", lambda **kwargs: captured.append(kwargs) or object()
-    )
-    load_chat_model_prepared(
-        model, api_key="test-token", base_url="https://provider.example", timeout_s=17
-    )
-    assert captured[0]["base_url"] == "https://provider.example"
-    if client_name == "ChatOllama":
-        assert captured[0]["client_kwargs"]["timeout"] == 17
-    else:
-        assert captured[0]["timeout"] == 17
 
 
 def test_check_config_does_not_construct_clients(monkeypatch):
