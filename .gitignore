@@ -44,6 +44,12 @@ test_outputs/
 *ir/
 
 .venv
+web_data/
+frontend/node_modules/
+frontend/test-results/
+frontend/playwright-report/
+frontend/*.tsbuildinfo
+src/chemgraph/api/static/
 combine*
 
 # OpenCode (user-local config; copy from opencode.example.jsonc)
