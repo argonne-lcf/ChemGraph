@@ -279,6 +279,106 @@ def test_legacy_writes_remain_gated(monkeypatch):
         dispatch("compute", "submit_job", {"machine": "polaris", "jobspec": {}})
 
 
+def test_dispatch_uses_bounded_redacted_transport_and_retries_reads(monkeypatch):
+    import chemgraph.tools.alcf_iri_core as core
+
+    monkeypatch.setattr(core, "_RESOURCE_CACHE", {})
+    monkeypatch.setattr(core.time, "sleep", lambda _: None)
+    monkeypatch.setenv("ALCF_API_TOKEN", "valid-token")
+    monkeypatch.setenv("ALCF_IRI_ALLOW_UNSAFE", "1")
+    real_client = httpx.Client
+    calls = []
+    responses = []
+
+    def respond(request):
+        calls.append(request)
+        return responses.pop(0)
+
+    monkeypatch.setattr(
+        core.httpx,
+        "Client",
+        lambda **kw: real_client(**{**kw, "transport": httpx.MockTransport(respond)}),
+    )
+
+    # Resource lookup and GET share the bounded transport and retry transient errors.
+    responses.extend([
+        httpx.Response(503, text="secret resource failure"),
+        httpx.Response(200, json=[{"name": "Polaris", "id": "polaris-id"}]),
+        httpx.Response(200, json={"id": "polaris-id", "current_status": "up"}),
+    ])
+    result = core.dispatch("status", "get_resource", {"name": "polaris"})
+    assert result == {"id": "polaris-id", "current_status": "up"}
+    assert [req.headers["Accept-Encoding"] for req in calls] == ["identity"] * 3
+
+    # Read-only POST (list_jobs) retries transient errors; write POST (submit_job) does not.
+    calls.clear()
+    responses.extend([
+        httpx.Response(503, text="secret read failure"),
+        httpx.Response(200, json={"jobs": []}),
+    ])
+    assert core.dispatch("compute", "list_jobs", {"machine": "polaris"}) == {"jobs": []}
+    assert len(calls) == 2
+
+    calls.clear()
+    responses.append(httpx.Response(503, text="secret backend detail"))
+    with pytest.raises(IRIRequestError) as error:
+        core.dispatch("compute", "submit_job", {"machine": "polaris", "jobspec": {}})
+    assert error.value.status_code == 503
+    assert len(calls) == 1 and "secret" not in str(error.value)
+
+    # Oversized and compressed responses are rejected.
+    responses.append(httpx.Response(200, content=b"a" * 1048577))
+    with pytest.raises(ValueError, match="limit"):
+        core.dispatch("facility", "get", {})
+
+    responses.append(
+        httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=httpx.ByteStream(b"compressed"))
+    )
+    with pytest.raises(RuntimeError, match="content encoding"):
+        core.dispatch("facility", "get", {})
+
+
+def test_dispatch_discards_rejected_token_and_refreshes_once(monkeypatch):
+    import chemgraph.tools.alcf_iri_core as core
+
+    monkeypatch.setenv("ALCF_API_TOKEN", "expired")
+    real_client = httpx.Client
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        if request.headers["Authorization"] == "Bearer fresh":
+            return httpx.Response(200, json=[{"id": "proj-1"}])
+        return httpx.Response(401, json={"detail": "secret auth detail"})
+
+    monkeypatch.setattr(
+        core.httpx,
+        "Client",
+        lambda **kw: real_client(**{**kw, "transport": httpx.MockTransport(respond)}),
+    )
+
+    def refresh_success():
+        os.environ["ALCF_API_TOKEN"] = "fresh"
+        return True
+
+    monkeypatch.setattr(core, "_try_refresh_token", refresh_success)
+    assert core.dispatch("account", "list_projects", {}) == [{"id": "proj-1"}]
+    assert [req.headers["Authorization"] for req in calls] == [
+        "Bearer expired",
+        "Bearer fresh",
+    ]
+
+    calls.clear()
+    monkeypatch.setenv("ALCF_API_TOKEN", "expired")
+    monkeypatch.setattr(core, "_try_refresh_token", lambda: False)
+    with pytest.raises(IRIRequestError) as error:
+        core.dispatch("account", "list_projects", {})
+    assert error.value.status_code == 401
+    assert "secret" not in str(error.value)
+    assert "ALCF_API_TOKEN" not in os.environ
+    assert len(calls) == 1
+
+
 def test_iri_authentication_refresh_never_resends_submission(monkeypatch):
     import chemgraph.tools.alcf_iri_core as core
 

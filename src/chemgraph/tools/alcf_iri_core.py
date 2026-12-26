@@ -164,19 +164,12 @@ def _headers(needs_auth: bool = True) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _fetch_resources() -> Any:
-    with httpx.Client(timeout=TIMEOUT_S) as c:
-        r = c.get(f"{BASE_URL}/status/resources")
-        r.raise_for_status()
-        return r.json()
-
-
-def _resource_id(name: str, fetch=_fetch_resources) -> str:
+def _resource_id(name: str, fetch=None) -> str:
     """Accept 'aurora' or the uuid itself. Case-insensitive on names.
 
     Resolves via the live /status/resources endpoint. No hardcoded
     fallback -- if ALCF's status endpoint is unreachable, resolution
-    fails and the caller sees the HTTPError. That's the honest signal
+    fails and the caller sees the error. That's the honest signal
     (the whole IRI API is probably degraded anyway; better to fail
     fast than serve stale UUIDs).
     """
@@ -185,7 +178,10 @@ def _resource_id(name: str, fetch=_fetch_resources) -> str:
     key = name.strip().lower()
     if key in _RESOURCE_CACHE:
         return _RESOURCE_CACHE[key]
-    for res in fetch():
+    resources = (
+        fetch() if fetch is not None else _get("/status/resources", needs_auth=False)
+    )
+    for res in resources:
         _RESOURCE_CACHE[res["name"].strip().lower()] = res["id"]
     if key in _RESOURCE_CACHE:
         return _RESOURCE_CACHE[key]
@@ -251,104 +247,31 @@ def _try_refresh_token() -> bool:
         return False
 
 
-def _raise_for_iri(r: "httpx.Response") -> None:
-    """Extract the IRI JSON error body when non-2xx, raise a clean
-    RuntimeError with just the useful bits. Keeps the LLM from wading
-    through a full urllib3 traceback + MDN link."""
-    if r.status_code < 400:
-        return
-    try:
-        body = r.json()
-        detail = body.get("detail") or body.get("title") or str(body)
-    except Exception:
-        detail = r.text[:400] or f"<{r.status_code} with no body>"
-    # ponytail: strip transient-retry noise so the LLM realises this
-    # is a retry-later situation, not a bug in its call.
-    if "please try again" in detail.lower() or "RESOURCE_CONFLICT" in detail:
-        detail = f"[TRANSIENT, retry in a few seconds] {detail}"
-    # 401 after a refresh attempt gets a clearer message so the LLM
-    # tells the user to re-auth in a shell instead of retrying forever.
-    if r.status_code == 401:
-        detail = (
-            f"{detail} -- token expired and silent refresh failed. Use "
-            "the alcf_auth tool: action='start_reauth' returns a Globus "
-            "URL for the user to visit, then action='complete_reauth' "
-            "with the auth code they paste back."
-        )
-    raise RuntimeError(f"IRI {r.status_code}: {detail}")
-
-
-def _with_retry_on_401(fn):
-    """Wrap an HTTP call: if it 401s, silently try to refresh the
-    token via the on-disk Globus refresh-token flow and retry ONCE.
-    If the refresh fails or the retry still 401s, surface the error.
-    Any other status is passed through unchanged."""
-    def _wrapped(*args, **kwargs):
-        try:
-            return fn(*args, **kwargs)
-        except RuntimeError as exc:
-            if "IRI 401" not in str(exc):
-                raise
-            if not _try_refresh_token():
-                raise
-            return fn(*args, **kwargs)
-    return _wrapped
-
-
 def _get(path: str, *, needs_auth: bool = True, params: dict | None = None) -> Any:
-    with httpx.Client(timeout=TIMEOUT_S) as c:
-        r = c.get(f"{BASE_URL}{path}", headers=_headers(needs_auth), params=params)
-        _raise_for_iri(r)
-        return r.json()
+    return IRIClient().request("GET", path, params=params, read=True, auth=needs_auth)
 
 
 def _post(path: str, *, json: dict | None = None) -> Any:
-    with httpx.Client(timeout=TIMEOUT_S) as c:
-        r = c.post(f"{BASE_URL}{path}", headers=_headers(True), json=json)
-        _raise_for_iri(r)
-        return r.json()
+    return IRIClient().request("POST", path, body=json)
 
 
 def _post_with_query(path: str, *, params: dict | None = None) -> Any:
     """POST with query string only (some IRI endpoints like list_jobs
     are POST semantically but take pagination via query string)."""
-    with httpx.Client(timeout=TIMEOUT_S) as c:
-        r = c.post(f"{BASE_URL}{path}", headers=_headers(True), params=params)
-        _raise_for_iri(r)
-        return r.json()
+    return IRIClient().request("POST", path, params=params, read=True)
 
 
 def _delete(path: str) -> Any:
-    with httpx.Client(timeout=TIMEOUT_S) as c:
-        r = c.delete(f"{BASE_URL}{path}", headers=_headers(True))
-        _raise_for_iri(r)
-        return r.json() if r.content else {"ok": True}
+    return IRIClient().request("DELETE", path)
 
 
 def _delete_with_query(path: str, *, params: dict | None = None) -> Any:
     """DELETE with query params (e.g. filesystem/rm?path=...)."""
-    with httpx.Client(timeout=TIMEOUT_S) as c:
-        r = c.delete(f"{BASE_URL}{path}", headers=_headers(True), params=params)
-        _raise_for_iri(r)
-        return r.json() if r.content else {"ok": True}
+    return IRIClient().request("DELETE", path, params=params)
 
 
 def _put(path: str, *, json: dict | None = None) -> Any:
-    with httpx.Client(timeout=TIMEOUT_S) as c:
-        r = c.put(f"{BASE_URL}{path}", headers=_headers(True), json=json)
-        _raise_for_iri(r)
-        return r.json()
-
-
-# Wrap all authenticated helpers with the silent 401-refresh-retry.
-# _get calls with needs_auth=False (public endpoints) are unaffected --
-# the wrapper only kicks on 401, which those never return.
-_get = _with_retry_on_401(_get)
-_post = _with_retry_on_401(_post)
-_post_with_query = _with_retry_on_401(_post_with_query)
-_delete = _with_retry_on_401(_delete)
-_delete_with_query = _with_retry_on_401(_delete_with_query)
-_put = _with_retry_on_401(_put)
+    return IRIClient().request("PUT", path, body=json)
 
 
 # ---------------------------------------------------------------------------
@@ -990,7 +913,7 @@ def dispatch(category: str, action: str, params: dict[str, Any]) -> Any:
       - <name>         -> invoke that action with the supplied params
 
     Raises ValueError for unknown actions, RuntimeError for API errors
-    (bubbled up from _raise_for_iri).
+    (such as IRIRequestError or IRIAuthenticationRequired).
     """
     actions = CATEGORIES[category]
     if action == "list_actions":
