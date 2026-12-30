@@ -173,3 +173,37 @@ as the CLI. Set `CHEMGRAPH_LOG_DIR` before starting Streamlit to redirect them.
   the per-user path for an installed package, or `$CHEMGRAPH_CONFIG`).
 
 See [Troubleshooting](troubleshooting.md) for broader diagnostics.
+
+## Explore results and interactive pages
+
+Open **Results** above the conversation once a reply includes a supported output.
+The summary counts turns with results, outputs and web pages in this chat. Filter
+by type or enable **Compare** to put two outputs side by side. Panels stack on
+narrow screens. Send a follow-up from either view to return to chat. Choosing
+a result does not automatically attach it to your next message.
+
+- Select numeric CSV columns for the horizontal and vertical axes, or use the
+  row index. Tables and charts show up to 10,000 rows.
+- Inspect an XYZ structure, step through an ASE trajectory and see its saved
+  energy when available, or browse JSON, PNG, JPEG and WebP files.
+- Open an HTML file from the session or a fenced `html` block in the final
+  assistant reply. Inspect **HTML source** before enabling **Run interactive
+  page**. Use **Tall view** for longer pages.
+
+Try this prompt from **Example Queries** or ask for a visualization of your data.
+
+> Create an interactive bond length explorer for H₂ with a distance slider.
+> Reply with one self-contained html code block using inline CSS, SVG and
+> JavaScript, without external resources.
+
+For file-based tools, write a UTF-8 `.html` or `.htm` file under the current
+run directory. Embed the data and scripts directly. The frame restricts external
+scripts, network requests, forms and nested frames. CDN libraries and links to
+sibling files won't load as resources. The built-in report's molecular viewer
+remains in chat. Only run trusted pages. The sandbox does not prevent all
+navigation or excessive CPU use. Opening a downloaded file outside ChemGraph
+removes the preview restrictions.
+
+The workspace reads up to 8 MiB per output. It uses the session's recorded
+paths, so moved or deleted files may be unavailable. Frame interactions are
+local to the browser and may reset when changing views.
