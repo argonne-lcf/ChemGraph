@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Artifact } from "./api";
+import { Picture } from "./Documents";
 import Page from "./Page";
 
 const page = (id: string, revision: string): Artifact => ({
@@ -66,4 +67,29 @@ test("internet permission never reaches another page or version", async () => {
   loaded.length = 0;
   view.rerender(<Page file={page("b", "2")} local />);
   expect(loaded).toEqual(["/api/v1/artifacts/b/page"]);
+});
+
+test("a page the server refuses shows why instead of a frame", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { message: "This page is too large." } }),
+          { status: 413, headers: { "Content-Type": "application/json" } },
+        ),
+    ),
+  );
+  const view = render(<Page file={page("large", "1")} local />);
+  await screen.findByText("This page is too large.");
+  expect(view.container.querySelector("iframe")).toBeNull();
+  expect(screen.queryByRole("button", { name: "View source" })).toBeNull();
+});
+
+test("a rewritten image gets a new address", () => {
+  const view = render(<Picture file={page("plot", "1")} />);
+  const address = () => view.container.querySelector("img")!.src;
+  const before = address();
+  view.rerender(<Picture file={page("plot", "2")} />);
+  expect(address()).not.toBe(before);
 });

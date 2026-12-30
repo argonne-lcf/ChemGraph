@@ -110,7 +110,8 @@ export function Picture({ file }: { file: Artifact }) {
     <div className="stack">
       <img
         className="picture"
-        src={`${file.url}?inline=true`}
+        // The address must change with the contents, or the old image stays.
+        src={`${file.url}?inline=true&revision=${file.revision}`}
         alt={file.name.split("/").pop()}
       />
       <Download file={file} />

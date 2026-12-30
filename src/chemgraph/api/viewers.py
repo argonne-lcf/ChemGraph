@@ -6,6 +6,7 @@ import csv
 import re
 from pathlib import Path
 
+MAX_PAGE_BYTES = 32 * 1024 * 1024
 MAX_FRAMES = 300
 MAX_COORDINATES = 1_500_000
 STRUCTURES = {".xyz", ".extxyz", ".pdb", ".cif", ".traj", ".vasp"}

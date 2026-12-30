@@ -34,19 +34,21 @@ function PageVersion({ file, local }: { file: Artifact; local: boolean }) {
               : "Page written by the agent. It has no network access."}
           </span>
           <span className="links">
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                if (source !== null) return setSource(null);
-                fetch(file.url)
-                  .then((response) => response.text())
-                  .then(setSource)
-                  .catch(() => setSource("The source could not be loaded."));
-              }}
-            >
-              {source === null ? "View source" : "View page"}
-            </button>
+            {!info.error && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  if (source !== null) return setSource(null);
+                  fetch(file.url)
+                    .then((response) => response.text())
+                    .then(setSource)
+                    .catch(() => setSource("The source could not be loaded."));
+                }}
+              >
+                {source === null ? "View source" : "View page"}
+              </button>
+            )}
             <a href={file.url} download>
               Download
             </a>
@@ -70,7 +72,9 @@ function PageVersion({ file, local }: { file: Artifact; local: boolean }) {
             )}
           </div>
         )}
-        {source === null ? (
+        {info.error ? (
+          <p className="problem">{info.error}</p>
+        ) : source === null ? (
           <iframe
             key={allowed}
             title={title}

@@ -515,6 +515,17 @@ def test_internet_permission_covers_one_version_of_a_page(client):
     assert not online(first, allowed)
 
 
+def test_page_limits_apply_to_both_page_routes(client, monkeypatch):
+    session, run = start(client)
+    large = add_file(client, session, run, "large.html", "<p>" + "x" * 100)
+    text = add_file(client, session, run, "notes.txt", "hello")
+    monkeypatch.setattr(viewers, "MAX_PAGE_BYTES", 50)
+    for route in ("page", "page-info"):
+        response = client.get(f"/api/v1/artifacts/{large}/{route}")
+        assert response.status_code == 413, route
+        assert client.get(f"/api/v1/artifacts/{text}/{route}").status_code == 422
+
+
 def test_later_runs_do_not_change_earlier_results(client, monkeypatch):
     from types import SimpleNamespace
 

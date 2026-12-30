@@ -796,6 +796,16 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
         except (OSError, ValueError):
             return []
 
+    def read_page(request, file_id):
+        _, path = owned_file(request, file_id)
+        if path.suffix.lower() not in {".html", ".htm"}:
+            raise HTTPException(422, "This file is not a web page.")
+        if path.stat().st_size > viewers.MAX_PAGE_BYTES:
+            raise HTTPException(
+                413, "This page is too large to show. Download it instead."
+            )
+        return path.read_bytes()
+
     @app.get("/api/v1/artifacts/{file_id}/page")
     def page(file_id: str, request: Request, network: str = ""):
         """Serve an agent-written page to a sandboxed frame.
@@ -803,11 +813,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
         *network* names the exact version the person allowed to use the
         internet. Any other contents are served without it.
         """
-        row, path = owned_file(request, file_id)
-        if path.suffix.lower() not in {".html", ".htm"}:
-            raise HTTPException(422, "This file is not a web page.")
-        if path.stat().st_size > 32 * 1024 * 1024:
-            raise HTTPException(413, "This page is too large to show.")
+        content = read_page(request, file_id)
         if network and not settings.local:
             raise HTTPException(403, "Pages can't use the internet here.")
         origin = (
@@ -815,7 +821,6 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
             if settings.local
             else settings.public_origin
         )
-        content = path.read_bytes()
         allowed = bool(network) and network == hashlib.sha256(content).hexdigest()
         source, _ = viewers.page_source(content.decode("utf-8", "replace"), origin)
         return HTMLResponse(
@@ -828,8 +833,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
 
     @app.get("/api/v1/artifacts/{file_id}/page-info")
     def page_info(file_id: str, request: Request):
-        _, path = owned_file(request, file_id)
-        content = path.read_bytes()
+        content = read_page(request, file_id)
         source = content.decode("utf-8", "replace")
         return {
             "needs_internet": viewers.page_source(source, "http://localhost")[1],
