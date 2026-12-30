@@ -12,6 +12,7 @@ per-model quirks. Protocol builders own the sole client-construction sites.
 
 from __future__ import annotations
 
+import logging
 from typing import Optional
 from dataclasses import replace
 
@@ -19,6 +20,8 @@ from chemgraph.models.endpoints import ModelRequest, PreparedModel
 from chemgraph.models.endpoints.registry import select_endpoint
 from chemgraph.models.settings import LLMSettings
 from chemgraph.models.endpoints.identity import describe_model_endpoint, ModelEndpointDescriptor
+
+logger = logging.getLogger(__name__)
 
 
 def _build_request(
@@ -109,7 +112,10 @@ def load_chat_model_prepared(
         if endpoint.base_url is not None:
             prepared = replace(prepared, client_kwargs={**prepared.client_kwargs, "base_url": endpoint.base_url})
     timeout = timeout_s if timeout_s is not None else (settings.timeout_s if settings else None)
-    if timeout is not None:
+    if timeout is not None and spec.protocol == "codex":
+        # The Codex SDK adapter has no request timeout to set.
+        logger.warning("Ignoring the %g s request timeout: Codex models do not support one.", timeout)
+    elif timeout is not None:
         kwargs = dict(prepared.client_kwargs)
         kwargs["timeout_s" if spec.protocol in {"ollama", "groq"} else "timeout"] = timeout
         prepared = replace(prepared, client_kwargs=kwargs)
