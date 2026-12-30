@@ -37,6 +37,9 @@ your link. To use it from elsewhere, forward the port with
 `ssh -L 8510:localhost:8510 <host>` and open the printed link. Conversations and
 files are kept in `~/.chemgraph/web` until you delete them.
 
+Each run keeps its own copy of its results, so a later run that reuses a file
+name does not change what an earlier one shows.
+
 ## For institutional users
 
 The same interface can run as a separate frontend and Python API. It

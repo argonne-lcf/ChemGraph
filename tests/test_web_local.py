@@ -480,18 +480,109 @@ def test_agent_pages_are_isolated(client):
     assert "https:" not in policy
     # Bundled libraries work without the internet.
     assert f"{ORIGIN}/vendor/3Dmol-min.js" in response.text
-    assert client.get(f"/api/v1/artifacts/{page}/page-info").json() == {
-        "needs_internet": False
-    }
-    open_page = client.get(f"/api/v1/artifacts/{page}/page?network=true")
+    assert client.get(f"/api/v1/artifacts/{page}/page-info").json()[
+        "needs_internet"
+    ] is False
+    allowed = client.get(f"/api/v1/artifacts/{page}/page-info").json()["revision"]
+    address = f"/api/v1/artifacts/{page}/page?network={allowed}"
+    open_page = client.get(address)
     policy = open_page.headers["content-security-policy"]
     assert "sandbox allow-scripts;" in policy and "allow-same-origin" not in policy
+    assert "default-src https:" in policy
     # Downloads never render as pages in the app's own origin.
     download = client.get(f"/api/v1/artifacts/{page}/content?inline=true")
     assert "attachment" in download.headers["content-disposition"]
     # The app itself may only frame pages from this server.
     app_policy = client.get("/").headers["content-security-policy"]
     assert "frame-src 'self'" in app_policy and "script-src 'self';" in app_policy
+
+
+def test_internet_permission_covers_one_version_of_a_page(client):
+    session, run = start(client)
+    first = add_file(client, session, run, "a.html", "<p>one")
+    other = add_file(client, session, run, "b.html", "<p>two")
+    allowed = client.get(f"/api/v1/artifacts/{first}/page-info").json()["revision"]
+
+    def online(page, network):
+        response = client.get(f"/api/v1/artifacts/{page}/page?network={network}")
+        return "https:" in response.headers["content-security-policy"]
+
+    assert online(first, allowed)
+    assert not online(other, allowed)
+    assert not online(first, "true")
+    # Same length, so only the contents reveal the change.
+    assert add_file(client, session, run, "a.html", "<p>ONE") == first
+    assert not online(first, allowed)
+
+
+def test_later_runs_do_not_change_earlier_results(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from chemgraph.api import worker
+
+    store = client.app.state.store
+    session, first = start(client)
+
+    class Agent:
+        def __init__(self, event):
+            self.event = event
+
+        async def run(self, query, resume_from=None):
+            # The second turn finds the first one's file, then replaces it.
+            path = os.path.abspath("water.xyz")
+            before = open(path).read() if os.path.exists(path) else ""
+            with open(path, "w") as output:
+                output.write(f"1\n{query}\nO 0 0 0\n")
+            self.event("tool_call_finished", {"tool_name": "run_ase"})
+            return SimpleNamespace(content=f"before: {before!r}")
+
+    monkeypatch.setattr(local, "local_agent", lambda s, event, **_: Agent(event))
+    monkeypatch.setattr(worker.os, "dup2", lambda *_: None)
+    folder, environment = os.getcwd(), dict(os.environ)
+    settings = client.app.state.settings.model_dump()
+    try:
+        worker.execute_run(str(store.root), first, settings)
+        [artifact] = run_files(client, session, first)
+        assert client.get(artifact["url"]).text == "1\nOptimize\nO 0 0 0\n"
+        second = client.post(
+            f"/api/v1/sessions/{session}/runs",
+            json={"query": "Optimise", "request_id": str(uuid4())},
+        ).json()["id"]
+        worker.execute_run(str(store.root), second, settings)
+    finally:
+        os.chdir(folder)
+        os.environ.clear()
+        os.environ.update(environment)
+    [old], [new] = (run_files(client, session, run) for run in (first, second))
+    assert client.get(old["url"]).text == "1\nOptimize\nO 0 0 0\n"
+    assert client.get(new["url"]).text == "1\nOptimise\nO 0 0 0\n"
+    assert old["name"] == new["name"] and old["size"] == new["size"]
+    assert old["revision"] == artifact["revision"] != new["revision"]
+    # Follow-up turns still work on the files of earlier ones.
+    row = store.one("SELECT final_text FROM runs WHERE id=?", (second,))
+    assert "Optimize" in row["final_text"]
+
+
+def run_files(client, session, run):
+    runs = client.get(f"/api/v1/sessions/{session}").json()["runs"]
+    return next(item["artifacts"] for item in runs if item["id"] == run)
+
+
+def test_failed_copies_are_tried_again(tmp_path):
+    problems = [OSError("disk full")]
+
+    def register(path, name):
+        if problems:
+            raise problems.pop()
+        found.append(name)
+
+    found = []
+    watcher = outputs.OutputWatcher(tmp_path, register)
+    (tmp_path / "a.xyz").write_text("1")
+    with pytest.raises(OSError):
+        watcher.scan()
+    watcher.scan()
+    assert found == ["a.xyz"]
 
 
 def test_page_source_reports_other_downloads():

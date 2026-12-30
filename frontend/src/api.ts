@@ -3,6 +3,8 @@ export interface Artifact {
   name: string;
   kind: string;
   size: number;
+  /** Changes whenever the contents do. */
+  revision: string;
   url: string;
   preview_url: string | null;
   run_id: string | null;

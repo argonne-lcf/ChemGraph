@@ -57,10 +57,15 @@ class OutputWatcher:
             for relative in sorted(current, key=lambda name: current[name][0]):
                 if self.seen.get(relative) == current[relative]:
                     continue
-                self.seen[relative] = current[relative]
                 if not current[relative][1] or self.added >= self.limit:
+                    self.seen[relative] = current[relative]
                     continue
-                self.register(self.root / relative, relative)
+                try:
+                    self.register(self.root / relative, relative)
+                except FileNotFoundError:
+                    continue  # Removed or renamed since the listing.
+                # Marked only now, so a failed copy is tried again.
+                self.seen[relative] = current[relative]
                 self.added += 1
                 new += 1
         return new

@@ -36,7 +36,7 @@ export default function Vibrations({
   const file = files.find((item) => item.id === mode.file_id);
   const { data, error } = useData<Structure>(
     file ? `/artifacts/${file.id}/frames` : null,
-    String(file?.size),
+    file?.revision,
   );
   // Keep the last molecule on screen while the next mode loads.
   const [shown, setShown] = useState<Structure | null>(null);

@@ -266,6 +266,8 @@ def execute_run(
 
     def register(path, name=None):
         name = name or path.name
+        if settings.local:
+            path = store.snapshot_file(session["id"], run_id, path, name)
         store.register_file(session["id"], path, kind_of(name), run_id, name=name)
         store.event(run_id, "files", {"name": name})
 
@@ -303,7 +305,10 @@ def execute_run(
     except Exception as exc:
         logger.exception("Web run %s failed", run_id)
         if watcher:
-            watcher.scan()
+            try:
+                watcher.scan()
+            except OSError:  # Such as a full disk; report the first problem.
+                logger.exception("Could not save the results of run %s", run_id)
         code, message = public_error(exc)
         if settings.local and code == "calculation_failed":
             message = f"{type(exc).__name__}: {safe_text(exc)}"[:2000]

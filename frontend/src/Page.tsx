@@ -1,25 +1,28 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Artifact } from "./api";
 import { useData } from "./useData";
 
-/** A page the agent wrote, in a frame that cannot reach the app or its API. */
-export default function Page({
-  file,
-  local,
-}: {
-  file: Artifact;
-  local: boolean;
-}) {
-  const [internet, setInternet] = useState(false);
+interface Info {
+  needs_internet: boolean;
+  revision: string;
+}
+
+/**
+ * A page the agent wrote, in a frame that cannot reach the app or its API.
+ * Every version of a page starts over, so permission given to one never
+ * applies to another, not even for a single render.
+ */
+export default function Page(props: { file: Artifact; local: boolean }) {
+  const { id, revision } = props.file;
+  return <PageVersion key={`${id}:${revision}`} {...props} />;
+}
+
+function PageVersion({ file, local }: { file: Artifact; local: boolean }) {
+  // The exact contents the person allowed; the server checks it again.
+  const [allowed, setAllowed] = useState("");
+  const internet = !!allowed;
   const [source, setSource] = useState<string | null>(null);
-  const info = useData<{ needs_internet: boolean }>(
-    `/artifacts/${file.id}/page-info`,
-    String(file.size),
-  );
-  useEffect(() => {
-    setInternet(false);
-    setSource(null);
-  }, [file.id]);
+  const info = useData<Info>(`/artifacts/${file.id}/page-info`, file.revision);
   const title = file.name.split("/").pop()!;
   return (
     <div className="stack">
@@ -58,7 +61,10 @@ export default function Page({
                 " If you allow that, it could also send out the data it contains."}
             </span>
             {local && (
-              <button type="button" onClick={() => setInternet(true)}>
+              <button
+                type="button"
+                onClick={() => setAllowed(info.data!.revision)}
+              >
                 Allow internet for this page
               </button>
             )}
@@ -66,11 +72,11 @@ export default function Page({
         )}
         {source === null ? (
           <iframe
-            key={`${file.id}${file.size}${internet}`}
+            key={allowed}
             title={title}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
-            src={`/api/v1/artifacts/${file.id}/page${internet ? "?network=true" : ""}`}
+            src={`/api/v1/artifacts/${file.id}/page${internet ? `?network=${allowed}` : ""}`}
           />
         ) : (
           <pre>{source}</pre>

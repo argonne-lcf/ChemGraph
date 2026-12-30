@@ -119,7 +119,7 @@ export function ResultsPane({
   );
   const spectra = useData<Spectrum[]>(
     vibrations?.length ? `/runs/${run.id}/spectra` : null,
-    String(vibrations?.length),
+    vibrations?.map((file) => file.revision).join(),
   );
   const [spectrumName, setSpectrumName] = useState("");
   const views = useMemo(

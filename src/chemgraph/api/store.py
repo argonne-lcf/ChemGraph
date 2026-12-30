@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import shutil
@@ -67,6 +69,8 @@ class Store:
                     "waiting_since": "REAL",
                     "review": "TEXT",
                 },
+                # Digest of the contents, so a rewritten file is a new version.
+                "files": {"revision": "TEXT NOT NULL DEFAULT ''"},
             }.items():
                 existing = {
                     row["name"] for row in db.execute(f"PRAGMA table_info({table})")
@@ -180,22 +184,45 @@ class Store:
         if staging.exists():
             shutil.rmtree(staging)
 
+    def snapshot_file(self, session_id, run_id, path, name):
+        """Copy a result out of the shared working folder; return the copy.
+
+        Later turns reuse that folder and its file names, and an earlier
+        result must keep showing what its own run produced.
+        """
+        base = self.session_dir(session_id) / "results" / run_id
+        target = base / name
+        target.resolve().relative_to(base.resolve())
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(f".{uuid4().hex}.tmp")
+        try:
+            shutil.copyfile(path, partial)
+            if os.name != "nt":  # Windows cannot replace or delete these.
+                partial.chmod(0o400)
+            partial.replace(target)
+        finally:
+            partial.unlink(missing_ok=True)
+        return target
+
     def register_file(self, session_id, path, kind, run_id=None, name=None):
         path = Path(path).resolve()
         path.relative_to(self.session_dir(session_id).resolve())
         relative, size = str(path.relative_to(self.root)), path.stat().st_size
+        with path.open("rb") as handle:
+            revision = hashlib.file_digest(handle, "sha256").hexdigest()
         with self.transaction() as db:
             existing = db.execute(
                 "SELECT id FROM files WHERE run_id=? AND path=?", (run_id, relative)
             ).fetchone()
             if existing:  # Rewritten later in the same run.
                 db.execute(
-                    "UPDATE files SET size=? WHERE id=?", (size, existing["id"])
+                    "UPDATE files SET size=?,revision=? WHERE id=?",
+                    (size, revision, existing["id"]),
                 )
                 return existing["id"]
             file_id = str(uuid4())
             db.execute(
-                "INSERT INTO files VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO files(id,session_id,run_id,name,path,kind,size,revision) VALUES (?,?,?,?,?,?,?,?)",
                 (
                     file_id,
                     session_id,
@@ -204,6 +231,7 @@ class Store:
                     relative,
                     kind,
                     size,
+                    revision,
                 ),
             )
         return file_id

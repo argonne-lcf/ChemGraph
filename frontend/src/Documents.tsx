@@ -27,7 +27,7 @@ function useText(file: Artifact) {
           setError("This file could not be opened.");
       });
     return () => controller.abort();
-  }, [file.id, file.size]);
+  }, [file.id, file.revision]);
   return { text, error };
 }
 

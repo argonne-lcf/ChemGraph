@@ -30,6 +30,8 @@ from chemgraph.api.providers import model_status, provenance, session_status
 from chemgraph.api.store import Store, TERMINAL
 from chemgraph.api.worker import Supervisor
 
+FILE_FIELDS = ("id", "name", "kind", "size", "run_id", "revision")
+
 
 class SessionInput(BaseModel):
     model: str = Field(min_length=1, max_length=200)
@@ -242,7 +244,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
         return row, path
 
     def file_view(row):
-        return {key: row[key] for key in ("id", "name", "kind", "size", "run_id")} | {
+        return {key: row[key] for key in FILE_FIELDS} | {
             "url": f"/api/v1/artifacts/{row['id']}/content",
             "preview_url": f"/api/v1/artifacts/{row['id']}/structure"
             if viewers.is_structure(row["name"])
@@ -499,7 +501,7 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
                 path.replace(target)
                 file_id = str(uuid4())
                 db.execute(
-                    "INSERT INTO files VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO files(id,session_id,run_id,name,path,kind,size) VALUES (?,?,?,?,?,?,?)",
                     (
                         file_id,
                         session_id,
@@ -795,8 +797,12 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
             return []
 
     @app.get("/api/v1/artifacts/{file_id}/page")
-    def page(file_id: str, request: Request, network: bool = False):
-        """Serve an agent-written page to a sandboxed frame."""
+    def page(file_id: str, request: Request, network: str = ""):
+        """Serve an agent-written page to a sandboxed frame.
+
+        *network* names the exact version the person allowed to use the
+        internet. Any other contents are served without it.
+        """
         row, path = owned_file(request, file_id)
         if path.suffix.lower() not in {".html", ".htm"}:
             raise HTTPException(422, "This file is not a web page.")
@@ -809,13 +815,13 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
             if settings.local
             else settings.public_origin
         )
-        source, _ = viewers.page_source(
-            path.read_text(encoding="utf-8", errors="replace"), origin
-        )
+        content = path.read_bytes()
+        allowed = bool(network) and network == hashlib.sha256(content).hexdigest()
+        source, _ = viewers.page_source(content.decode("utf-8", "replace"), origin)
         return HTMLResponse(
             source,
             headers={
-                "Content-Security-Policy": viewers.page_policy(origin, network),
+                "Content-Security-Policy": viewers.page_policy(origin, allowed),
                 "Referrer-Policy": "no-referrer",
             },
         )
@@ -823,8 +829,12 @@ def create_app(settings: Settings | None = None, *, start_workers=True) -> FastA
     @app.get("/api/v1/artifacts/{file_id}/page-info")
     def page_info(file_id: str, request: Request):
         _, path = owned_file(request, file_id)
-        source = path.read_text(encoding="utf-8", errors="replace")
-        return {"needs_internet": viewers.page_source(source, "http://localhost")[1]}
+        content = path.read_bytes()
+        source = content.decode("utf-8", "replace")
+        return {
+            "needs_internet": viewers.page_source(source, "http://localhost")[1],
+            "revision": hashlib.sha256(content).hexdigest(),
+        }
 
     if settings.local:
         local_routes.add_local_routes(app, store, settings, providers, access)

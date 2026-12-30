@@ -9,6 +9,7 @@ const file = (name: string): Artifact => ({
   name,
   kind: "file",
   size: 1,
+  revision: "a",
   url: "",
   preview_url: /\.(xyz|traj)$/.test(name) ? "/preview" : null,
   run_id: "r",

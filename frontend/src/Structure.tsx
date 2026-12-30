@@ -10,7 +10,7 @@ const fixed = (value: number, digits: number) =>
 export default function Structure({ file }: { file: Artifact }) {
   const { data, error } = useData<Data>(
     `/artifacts/${file.id}/frames`,
-    String(file.size),
+    file.revision,
   );
   const [step, setStep] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
