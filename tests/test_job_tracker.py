@@ -244,6 +244,15 @@ class TestCancelBatch:
         result = tracker.cancel_batch("nonexistent")
         assert "error" in result
 
+    def test_reloaded_unfinished_tasks_are_not_done(self, tmp_path):
+        path = tmp_path / "jobs.json"
+        batch_id = JobTracker(path).register_batch(
+            "test_tool", [({}, _make_pending_future())]
+        )
+        result = JobTracker(path).cancel_batch(batch_id)
+        assert result["already_done"] == 0
+        assert result["could_not_cancel"] == 1
+
 
 # ── JobTracker.cleanup ─────────────────────────────────────────────────
 
