@@ -1,0 +1,2315 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Agentic computational chemistry workflows from the command line, Python, Streamlit, and MCP.">
+      
+      
+      
+        <link rel="canonical" href="https://argonne-lcf.github.io/ChemGraph/react_web_interface/">
+      
+      
+        <link rel="prev" href="../streamlit_web_interface/">
+      
+      
+        <link rel="next" href="../configuration_with_toml/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/chemgraph_logo.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>React interface (preview) - ChemGraph</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
+    
+      <link rel="stylesheet" href="../assets/stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#react-interface" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="ChemGraph" class="md-header__button md-logo" aria-label="ChemGraph" data-md-component="logo">
+      
+  <img src="../assets/chemgraph_logo.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            ChemGraph
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              React interface (preview)
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/argonne-lcf/ChemGraph" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    argonne-lcf/ChemGraph
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../installation/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Getting started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../cli/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Using ChemGraph
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../codex_subscription/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Integrations and scale
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../evaluation/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Evaluation
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../project_structure/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Project
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../news/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  News
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="ChemGraph" class="md-nav__button md-logo" aria-label="ChemGraph" data-md-component="logo">
+      
+  <img src="../assets/chemgraph_logo.png" alt="logo">
+
+    </a>
+    ChemGraph
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/argonne-lcf/ChemGraph" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    argonne-lcf/ChemGraph
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Models and authentication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Using ChemGraph
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Using ChemGraph
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command-line interface
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../workflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../registries/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tool and agent registries
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../calculators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Calculators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../python_api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scoped_runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scoped runtime for services
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../skills/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deep Agent Skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pbs_jobs_with_skills/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PBS Jobs with Skills
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../streamlit_web_interface/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Streamlit interface
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    React interface (preview)
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    React interface (preview)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#on-your-own-computer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        On your own computer
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#for-institutional-users" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        For institutional users
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-a-local-demo-with-docker-compose" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run a local demo with Docker Compose
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#develop-without-docker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Develop without Docker
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#connect-approved-models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Connect approved models
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deploy-behind-institutional-sso" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deploy behind institutional SSO
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#execution-storage-and-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Execution, storage, and limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#release-and-operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Release and operations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#http-interface-and-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HTTP interface and tests
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration_with_toml/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../example_usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Integrations and scale
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Integrations and scale
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../codex_subscription/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Codex subscription
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcp_servers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP servers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../docker_support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docker
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../kubernetes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Kubernetes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../running_local_models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Local models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hpc_and_academy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HPC and Academy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project_structure/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../code_formatting_and_linting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Code formatting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../citation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Papers and citations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../acknowledgements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Acknowledgements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../license/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    License
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../news/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    News
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#on-your-own-computer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        On your own computer
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#for-institutional-users" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        For institutional users
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-a-local-demo-with-docker-compose" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run a local demo with Docker Compose
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#develop-without-docker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Develop without Docker
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#connect-approved-models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Connect approved models
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#deploy-behind-institutional-sso" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deploy behind institutional SSO
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#execution-storage-and-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Execution, storage, and limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#release-and-operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Release and operations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#http-interface-and-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HTTP interface and tests
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="react-interface">React interface<a class="headerlink" href="#react-interface" title="Permanent link">&para;</a></h1>
+<h2 id="on-your-own-computer">On your own computer<a class="headerlink" href="#on-your-own-computer" title="Permanent link">&para;</a></h2>
+<p>The workspace shows results, jobs and connections beside your conversations. It
+uses the same tools, configuration and saved conversations as the CLI.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'chemgraph[web]'</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>chemgraph<span class="w"> </span>ui<span class="w"> </span>--react
+</code></pre></div>
+<p>This opens a private link in your browser. From a source checkout, the first run
+builds the browser app, which needs <a href="https://nodejs.org">Node.js</a> 22.12 or newer;
+later runs rebuild it only when <code>frontend/</code> changes. Without <code>--react</code>,
+<code>chemgraph ui</code> still starts the Streamlit interface.</p>
+<ul>
+<li><strong>Results</strong> open beside the conversation: 3D structures, vibrations linked to
+  their IR peaks, trajectories with energies and forces, tables, images, and any
+  HTML page the agent writes. <em>Compare</em> puts two results side by side.</li>
+<li><strong>Agent pages</strong> run in an isolated frame. They cannot read the workspace, your
+  keys or your files, and have no internet access unless you allow it for that
+  page. 3Dmol.js is bundled, so pages that use it work offline.</li>
+<li><strong>Connections</strong> holds API keys, the Argo username, sign-ins for ALCF and a
+  ChatGPT plan (with <code>chemgraph[codex]</code>), and custom or Ollama servers. Keys go
+  to the system keychain when the <code>keyring</code> package is installed, and otherwise
+  to a file only you can read. Keys already in your environment also work.</li>
+<li><strong>Jobs</strong> lists and cancels your jobs on ALCF machines, and on PBS or Slurm
+  clusters you can already reach with <code>ssh</code>. A login that asks for a password or
+  one-time code needs an open shared SSH connection first. Ensembles started
+  through Globus Compute are listed but cannot be cancelled here.</li>
+<li><code>--enable-deep-agent</code> offers the deep agent, which asks before each command or
+  file change.</li>
+</ul>
+<p>The server listens only on this computer, and other people logged in to it need
+your link. To use it from elsewhere, forward the port with
+<code>ssh -L 8510:localhost:8510 &lt;host&gt;</code> and open the printed link. Conversations and
+files are kept in <code>~/.chemgraph/web</code> until you delete them.</p>
+<p>Each run keeps its own copy of its results, so a later run that reuses a file
+name does not change what an earlier one shows.</p>
+<h2 id="for-institutional-users">For institutional users<a class="headerlink" href="#for-institutional-users" title="Permanent link">&para;</a></h2>
+<p>The same interface can run as a separate frontend and Python API. It
+provides chat, administrator-approved model selection, single-/multi-agent
+workflows, structure/data attachments, live tool progress, follow-up questions,
+saved conversations, 3D structures, trajectory playback, and artifact downloads.
+The existing Streamlit interface and <code>chemgraph ui</code> command remain available.</p>
+<p>The first production deployment is for internal users behind institutional SSO,
+using shared administrator-managed Argo or ALCF credentials. SSO controls data
+ownership; all users' provider calls use the configured shared account. Per-user
+provider identities and token management are future work. Hosted endpoints do
+not require another container.</p>
+<h2 id="run-a-local-demo-with-docker-compose">Run a local demo with Docker Compose<a class="headerlink" href="#run-a-local-demo-with-docker-compose" title="Permanent link">&para;</a></h2>
+<p>From a source checkout:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nv">CHEMGRAPH_WEB_DEV_USER</span><span class="o">=</span>local-demo<span class="w"> </span><span class="nv">CHEMGRAPH_WEB_DEMO</span><span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>docker<span class="w"> </span>compose<span class="w"> </span>-f<span class="w"> </span>compose.web.yml<span class="w"> </span>up<span class="w"> </span>--build<span class="w"> </span>-d
+</code></pre></div>
+<p>Open <a href="http://localhost:8080">http://localhost:8080</a>. The demo runs a real, small copper-dimer EMT
+optimization without model credentials. Include <code>confirm</code> in a message to
+exercise a follow-up question. Demo execution always uses this fixed example;
+it does not interpret the requested chemistry or simulate uploaded structures.</p>
+<p>The frontend is bound to loopback. The API has no published host port. Data is
+stored in the <code>web-data</code> named volume; stopping/recreating the containers keeps
+it. <code>docker compose -f compose.web.yml down</code> stops the deployment without
+deleting its volumes. Do not use <code>down --volumes</code> to preserve conversations.</p>
+<p>The API image extends the maintained ChemGraph runtime and installs the current
+checkout. Set <code>CHEMGRAPH_BASE_IMAGE</code> to an approved immutable image digest for
+your deployment; the base must provide this checkout's core Python dependencies.
+The frontend image contains static assets and Nginx, with no Python runtime.</p>
+<h2 id="develop-without-docker">Develop without Docker<a class="headerlink" href="#develop-without-docker" title="Permanent link">&para;</a></h2>
+<p>The API runtime supports Linux and macOS. Production packaging targets Linux.
+Use Python 3.11+ and Node.js 22.12+:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.[web]'</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nv">CHEMGRAPH_WEB_DEV_USER</span><span class="o">=</span>local-demo<span class="w"> </span><span class="nv">CHEMGRAPH_WEB_DEMO</span><span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>python<span class="w"> </span>-m<span class="w"> </span>chemgraph.api
+</code></pre></div>
+<p>In a second terminal:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nb">cd</span><span class="w"> </span>frontend
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>npm<span class="w"> </span>ci
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>npm<span class="w"> </span>run<span class="w"> </span>dev
+</code></pre></div>
+<p>Open <a href="http://localhost:8080">http://localhost:8080</a>; Vite proxies <code>/api/</code> to port 8000. Keep the browser
+origin consistent with <code>CHEMGRAPH_WEB_PUBLIC_ORIGIN</code> (default
+<code>http://localhost:8080</code>), including hostname and port. For example, opening
+<code>127.0.0.1</code> instead requires setting that origin on the API.</p>
+<h2 id="connect-approved-models">Connect approved models<a class="headerlink" href="#connect-approved-models" title="Permanent link">&para;</a></h2>
+<p>Copy <code>web-providers.example.toml</code> and select approved models:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">[providers.Argo]</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">model</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"argo:gpt-4o"</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="c1"># Uses the shared ARGO_USER environment value.</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">[providers.ALCF]</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">model</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"alcf:meta-llama/Llama-3.3-70B-Instruct"</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">api_key_env</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"ALCF_ACCESS_TOKEN"</span>
+</code></pre></div>
+<p>For a local Python API, set <code>CHEMGRAPH_WEB_PROVIDERS_FILE</code> to the file path. For
+Compose, set <code>CHEMGRAPH_WEB_PROVIDERS_HOST_FILE</code> to the host file path; Compose
+mounts it read-only at <code>/etc/chemgraph/providers.toml</code> and sets the API's selector.
+The example file is mounted by default. Keep demo disabled for real LLM runs.</p>
+<p>The existing <code>CHEMGRAPH_WEB_PROVIDERS</code> JSON object remains supported. When set,
+it completely replaces the file's list, without reading the file. An empty
+string is invalid; <code>{}</code> deliberately disables all models. Compose leaves this
+variable absent unless supplied. Unknown fields and literal API-key fields are
+rejected. URLs cannot contain embedded credentials, query strings, or fragments.</p>
+<p>Argo resolves <code>argo_user</code> first, then <code>ARGO_USER</code>. A real shared identity must be
+configured; the web service does not use the generic <code>chemgraph</code> identity.
+ALCF uses <code>api_key_env</code> if supplied, otherwise <code>ALCF_ACCESS_TOKEN</code>. A missing
+explicit override never falls back to another variable. Other hosted providers
+retain their provider-specific credential variables. Custom OpenAI-compatible
+routes use an explicit variable, <code>VLLM_API_KEY</code>, or a no-auth placeholder; they
+never inherit <code>OPENAI_API_KEY</code>. Subscription authentication is unavailable here.</p>
+<p>Supply credentials through deployment secrets or the API environment. Compose
+forwards <code>ARGO_USER</code>, <code>ALCF_ACCESS_TOKEN</code>, and the documented hosted-provider
+variables; add any custom <code>api_key_env</code> variable to the API service's environment
+in a local Compose override. Host environment variables are not automatically
+available inside containers. Never put credentials in frontend/Vite variables.</p>
+<p>Validate without starting workers, creating application storage, prompting, or
+contacting a provider:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>python<span class="w"> </span>-m<span class="w"> </span>chemgraph.api<span class="w"> </span>--check-config
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="c1"># Or validate the exact container environment and mounted file:</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>-f<span class="w"> </span>compose.web.yml<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>web-api<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>chemgraph.api<span class="w"> </span>--check-config
+</code></pre></div>
+<p>Exit codes: <code>0</code> means every configured model has its required configuration;
+<code>1</code> means missing credentials or no models; <code>2</code> means invalid configuration.
+Malformed configuration stops startup. Missing credentials leave the API and
+history available, with the affected model disabled. "Configured" does not
+mean that connectivity or credential validity has been verified.</p>
+<p>File edits and environment-based credential rotation require an API restart.
+Conversations retain a non-secret fingerprint of their model and endpoint.
+Changing either, removing a model, or disabling demo makes affected conversations
+read-only. Credential rotation does not change the fingerprint. Conversations
+created by the earlier pilot without a fingerprint also become read-only.
+Their history remains readable to their original owner. Development-user
+history is not reassigned to an SSO identity during cutover.
+Upgraded conversations receive a full retention window starting at migration,
+because the earlier schema did not record activity. Previously exposed internal
+graph-state download IDs are revoked; chemistry outputs remain available.</p>
+<h2 id="deploy-behind-institutional-sso">Deploy behind institutional SSO<a class="headerlink" href="#deploy-behind-institutional-sso" title="Permanent link">&para;</a></h2>
+<p>For a shared service, <strong>unset <code>CHEMGRAPH_WEB_DEV_USER</code> and disable demo mode</strong>.
+The development user bypasses gateway authentication and is for private local
+testing only. Route both <code>/</code> and <code>/api/</code> through the same authenticated origin.</p>
+<p>The gateway must remove any client-supplied <code>X-Auth-Request-User</code> header and
+insert the verified, stable user identifier after login. If your gateway uses
+a different header, configure <code>CHEMGRAPH_WEB_IDENTITY_HEADER</code>. Use a stable
+subject identifier; changing the identity makes its existing conversations
+unavailable to that user. The API hashes it for ownership checks.</p>
+<p>Set <code>CHEMGRAPH_WEB_PUBLIC_ORIGIN</code> to the exact HTTPS origin. API mutations require
+that <code>Origin</code> header; browser <code>fetch</code> supplies it. Scripts must include it too.
+Restrict network access to the frontend to the gateway and API access to the
+frontend. Header-based identity is valid only within this trusted boundary.
+The supplied Nginx proxy disables buffering for SSE and does not execute HTML
+reports in the application origin; artifact downloads use attachment responses.</p>
+<p>For Kubernetes, customize the templates in <code>k8s/web/</code> before applying:</p>
+<ol>
+<li>Build/tag/push the two images into your registry and set their image digests.</li>
+<li>Set the hostname, public origin, and TLS secret. Edit <code>k8s/web/providers.toml</code>;
+   Kustomize generates a ConfigMap and mounts it read-only. Supply the
+   <code>argo-user</code> and/or <code>alcf-access-token</code> keys in <code>chemgraph-secrets</code> for the
+   enabled providers. Missing keys leave those providers unavailable.</li>
+<li>Replace the ingress external-auth URLs and configure the authenticated
+   identity header. Match the gateway namespace in the frontend NetworkPolicy.
+   Use an institution-supported controller: the included ingress-nginx
+   annotations illustrate the authentication contract, but upstream
+   <a href="https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/">ingress-nginx was retired in March 2026</a>
+   and is not a new deployment default.
+   Translate those settings to the gateway supported by your institution.</li>
+<li>Choose a persistent volume/storage class with reliable POSIX file locking
+   for SQLite (a block-backed volume rather than an NFS share). Verify that the
+   cluster network plugin enforces the supplied NetworkPolicies.</li>
+<li>Inspect <code>kubectl kustomize k8s/web</code>, then apply it in your pilot namespace:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>kubectl<span class="w"> </span>apply<span class="w"> </span>-k<span class="w"> </span>k8s/web<span class="w"> </span>-n<span class="w"> </span>YOUR_NAMESPACE
+</code></pre></div>
+<p>The API uses <strong>one replica and one Uvicorn process</strong>, with a <code>Recreate</code> rollout
+strategy. An exclusive lock prevents two API processes from sharing its data
+directory. Its <code>/healthz</code> probe checks storage and scheduler health. The static
+frontend is independently deployable. Existing Streamlit/MCP deployments are
+not changed by these manifests.</p>
+<h2 id="execution-storage-and-limits">Execution, storage, and limits<a class="headerlink" href="#execution-storage-and-limits" title="Permanent link">&para;</a></h2>
+<p>The API stores HTTP resources and replayable events in <code>web.db</code>. A separate
+<code>SessionStore</code> database retains each conversation's agent context. Files live
+under session/run directories. These stores are separate from Streamlit's
+existing sessions; automatic import is not part of the pilot.</p>
+<p>Workers run in separate processes to isolate environment variables and avoid
+blocking HTTP requests. The web tool set excludes Python/shell execution,
+arbitrary model-file loading, and arbitrary filesystem paths. Tool reads stay
+inside their conversation; new outputs stay inside the current run. The pilot
+allows EMT by default. <code>CHEMGRAPH_WEB_CALCULATORS</code> can enable <code>mace_mp</code>,
+<code>mace_off</code>, or <code>mace_polar</code> (JSON array); provision those foundation models and
+their dependencies on the server. Only their default model selections are
+exposed. This remains an internal pilot, not a sandbox for untrusted code.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CHEMGRAPH_WEB_DATA_DIR</code></td>
+<td><code>web_data</code> (<code>/data</code> in Docker)</td>
+<td>Persistent data root</td>
+</tr>
+<tr>
+<td><code>CHEMGRAPH_WEB_MAX_WORKERS</code></td>
+<td><code>2</code></td>
+<td>Maximum simultaneous worker processes</td>
+</tr>
+<tr>
+<td><code>CHEMGRAPH_WEB_RUN_TIMEOUT</code></td>
+<td><code>3600</code></td>
+<td>Seconds per worker, including time waiting for human input</td>
+</tr>
+<tr>
+<td><code>CHEMGRAPH_WEB_UPLOAD_LIMIT</code></td>
+<td><code>26214400</code></td>
+<td>Maximum bytes per attachment; align proxy limits if changed</td>
+</tr>
+<tr>
+<td><code>CHEMGRAPH_WEB_PROVIDER_TIMEOUT</code></td>
+<td><code>120</code></td>
+<td>Timeout in seconds per provider request</td>
+</tr>
+<tr>
+<td><code>CHEMGRAPH_WEB_MAX_QUEUED</code></td>
+<td><code>20</code></td>
+<td>Maximum queued runs across users</td>
+</tr>
+<tr>
+<td><code>CHEMGRAPH_WEB_MAX_USER_RUNS</code></td>
+<td><code>2</code></td>
+<td>Maximum unfinished runs per user</td>
+</tr>
+<tr>
+<td><code>CHEMGRAPH_WEB_CLARIFICATION_TIMEOUT</code></td>
+<td><code>900</code></td>
+<td>Maximum seconds awaiting a clarification response</td>
+</tr>
+<tr>
+<td><code>CHEMGRAPH_WEB_USER_STORAGE_LIMIT</code></td>
+<td><code>1073741824</code></td>
+<td>Per-user workspace, memory, diagnostics, and transcript byte budget</td>
+</tr>
+<tr>
+<td><code>CHEMGRAPH_WEB_RETENTION_DAYS</code></td>
+<td><code>30</code></td>
+<td>Retention after the last write activity of inactive conversations</td>
+</tr>
+<tr>
+<td><code>CHEMGRAPH_WEB_CONTEXT_LIMIT</code></td>
+<td><code>16000</code></td>
+<td>Maximum characters of prior context sent on a follow-up</td>
+</tr>
+</tbody>
+</table>
+<p>Only one unfinished run is allowed in each conversation. Other conversations
+queue while workers are occupied. Each message accepts up to ten XYZ, PDB, CIF,
+TRAJ, JSON, CSV, or TXT attachments. Structure previews are limited to 500 frames,
+20,000 atoms/frame, and 25 MiB of XYZ; larger artifacts can still be downloaded.
+The approved reader handles those structure and text formats; text content sent
+to the model is capped at 50,000 characters. Only one worker executes per user,
+including clarification waits. Other users can use the remaining worker slots.</p>
+<p>The UI can cancel queued, running, or waiting runs. A running cancellation stays
+in <code>cancelling</code> until the worker is stopped; then it becomes <code>cancelled</code> and
+releases capacity. Whole-run retries are never automatic. Existing SDK retries
+and graph parse/task retries remain; a request timeout can therefore consume
+more than one attempt, bounded by the worker timeout. The default graph allows
+one parse retry and multi-agent execution allows up to two task attempts.</p>
+<p>Uploads reserve space before writing. Chemistry tools check storage around their
+work and the supervisor interrupts workers that exceed the budget. This is an
+application quota, not a filesystem hard limit; a tool can briefly exceed it
+between checks. Provision filesystem/container limits and monitor total volume
+usage, including shared model caches and SQLite/WAL overhead. Hourly retention
+cleanup removes inactive conversations and their artifacts, diagnostics, and
+agent memory; active runs and in-progress uploads are excluded.</p>
+<p>Refreshing or closing a browser does not stop work. Reopening its conversation
+reconnects to status and events without resubmitting the calculation. A backend
+restart retains finished history and files but marks unfinished/paused runs as
+interrupted. Retrying is explicit and starts a new run. Completed conversations
+continue with the existing stored-context summary mechanism, not restoration
+of a prior live graph checkpoint. Context uses a bounded tail and the stored
+user messages do not include recursively injected summaries. Explicit retries
+retain the original attachments. Internal graph-state JSON is stored separately
+and is never registered as a chemistry download.</p>
+<h2 id="release-and-operations">Release and operations<a class="headerlink" href="#release-and-operations" title="Permanent link">&para;</a></h2>
+<p>Before opening access, verify the actual gateway: unauthenticated requests and
+forged identity headers cannot reach user data, two test users cannot access
+each other's sessions/downloads, direct API access is blocked, TLS is valid,
+and SSE reconnect works after browser refresh and SSO renewal. These are site
+acceptance checks; local tests cannot verify an institution's SSO configuration.</p>
+<p>Run the optional provider smoke test from the deployed API environment for
+every enabled provider before release and after endpoint or credential changes.
+Mount a copy of the test directory into a temporary container if it is not in
+the image. It performs a real, small EMT calculation through the selected LLM:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>pytest<span class="w"> </span>tests/test_web_integration.py::test_enabled_live_providers_smoke<span class="w"> </span>--run-llm<span class="w"> </span>-q
+</code></pre></div>
+<p>Normal CI does not enable this flag. A present ALCF token can still be expired;
+rotate it through the institution's approved process and restart the API.
+There is no browser credential entry and no automatic token refresh in v1.
+Shared-account usage, attribution, and quotas should be approved by the site.</p>
+<p>Monitor <code>/healthz</code>, provider error codes and run IDs, queue age, interrupted runs,
+and storage usage. Keep provider exception logs access-restricted. For backup,
+stop the API and copy/snapshot the entire data volume, including <code>web.db</code>, its
+WAL files if present, session files, diagnostics, and memory databases. Restore
+the complete snapshot into an empty volume with the API stopped. Upgrade after
+a backup; configuration/schema changes are startup-only. Rollback restores both
+the previous image and its matching data snapshot. Restarted runs are interrupted
+and require an explicit retry; one API replica and <code>Recreate</code> rollouts remain.</p>
+<h2 id="http-interface-and-tests">HTTP interface and tests<a class="headerlink" href="#http-interface-and-tests" title="Permanent link">&para;</a></h2>
+<p>The authenticated API schema is at <code>/api/v1/openapi.json</code>. Endpoints cover
+capabilities, sessions, binary uploads, run submission/status, human responses,
+SSE events, cancellation, and artifacts. Submissions include a UUID <code>request_id</code> for retry
+deduplication. Human responses reference the pending <code>question_id</code>. Artifact IDs
+are opaque; the API never accepts a server path as a download target. SSE
+supports <code>Last-Event-ID</code> and <code>after</code> replay cursors. This release streams tool and
+workflow progress rather than individual model tokens.
+<code>capabilities.models</code> remains a label list; <code>model_status</code> adds configuration
+readiness and safe reasons. Session details include readiness for that specific
+conversation. Definitive API rejections include <code>submission_rejected: true</code>;
+transport failures or unclassified proxy errors retain the same request ID for
+an uncertain submission. Cancel with <code>POST /api/v1/runs/{id}/cancel</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>ruff<span class="w"> </span>check<span class="w"> </span>.
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>pytest<span class="w"> </span>tests/<span class="w"> </span>-k<span class="w"> </span><span class="s1">'not tblite'</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="nb">cd</span><span class="w"> </span>frontend
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>npm<span class="w"> </span><span class="nb">test</span>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>npm<span class="w"> </span>run<span class="w"> </span>build
+</code></pre></div>
+<p>With the local demo running, <code>npm run test:e2e</code> tests attachments, follow-up
+questions, refresh/reconnect, artifact downloads, WebGL structure rendering,
+trajectory controls, and mobile panels. Install the Playwright Chromium runtime
+for CI, or set <code>WEB_TEST_BROWSER=chrome</code> to use an installed Chrome browser.
+Set <code>WEB_TEST_URL</code> when testing a different frontend origin.</p>
+<p>The deterministic non-demo endpoint lives only in <code>tests/web_model_server.py</code>.
+<code>compose.web.test.yml</code> builds an isolated API, frontend, and test model endpoint;
+it mounts test configuration rather than deployment secrets:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>-p<span class="w"> </span>chemgraph-web-test<span class="w"> </span>-f<span class="w"> </span>compose.web.test.yml<span class="w"> </span>up<span class="w"> </span>--build<span class="w"> </span>-d<span class="w"> </span>--wait
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="nb">cd</span><span class="w"> </span>frontend
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="nv">WEB_TEST_REAL</span><span class="o">=</span><span class="nb">true</span><span class="w"> </span><span class="nv">WEB_TEST_URL</span><span class="o">=</span>http://localhost:8082<span class="w"> </span>npm<span class="w"> </span>run<span class="w"> </span>test:e2e
+</code></pre></div>
+<p>Stop this test deployment from the repository root with
+<code>docker compose -p chemgraph-web-test -f compose.web.test.yml down --volumes</code>.
+Its volumes contain only disposable test data. Browser CI runs demo mode and
+real graphs in Vite, then repeats the real workflow through the built Nginx proxy.</p>
+<p>Personal provider login, advanced IR exploration, arbitrary Python workflows,
+durable recovery of unfinished graphs, and horizontal API scaling remain in
+future work. The pilot does not change the existing Streamlit feature set.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../streamlit_web_interface/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Streamlit interface">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Streamlit interface
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../configuration_with_toml/" class="md-footer__link md-footer__link--next" aria-label="Next: Configuration">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Configuration
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.code.copy", "navigation.footer", "navigation.indexes", "navigation.sections", "navigation.tabs", "search.highlight", "search.suggest", "toc.follow"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
