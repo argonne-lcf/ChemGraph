@@ -66,6 +66,22 @@ def test_explicit_timeout_wins_over_settings(capture, monkeypatch):
     assert [_timeout(call) for call in calls] == [30, 5]
 
 
+@pytest.mark.parametrize("via_settings", [False, True])
+def test_codex_ignores_the_timeout_it_cannot_apply(via_settings, monkeypatch, caplog):
+    from chemgraph.models.codex import CodexChatModel
+
+    monkeypatch.setattr(CodexChatModel, "validate_authentication", lambda self: None)
+    model = "codex:gpt-5.4"
+    options = (
+        {"settings": LLMSettings(model=model, timeout_s=30)}
+        if via_settings
+        else {"timeout_s": 30}
+    )
+    client, _ = load_chat_model_prepared(model, **options)
+    assert isinstance(client, CodexChatModel)
+    assert "Codex models do not support" in caplog.text
+
+
 def test_executor_results_reach_the_planner():
     """The executor output schema must declare what its nodes return."""
     from chemgraph.graphs.multi_agent import construct_executor_subgraph
