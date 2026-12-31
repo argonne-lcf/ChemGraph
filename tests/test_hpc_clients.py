@@ -379,6 +379,50 @@ def test_dispatch_discards_rejected_token_and_refreshes_once(monkeypatch):
     assert len(calls) == 1
 
 
+def test_dispatch_errors_point_agent_at_in_chat_recovery(monkeypatch):
+    import chemgraph.tools.alcf_iri_core as core
+
+    monkeypatch.setenv("ALCF_API_TOKEN", "expired")
+    monkeypatch.setenv("ALCF_IRI_ALLOW_UNSAFE", "1")
+    monkeypatch.setattr(core, "_RESOURCE_CACHE", {"polaris": "polaris-id", "eagle": "eagle-id"})
+    monkeypatch.setattr(core, "_try_refresh_token", lambda: False)
+    real_client = httpx.Client
+    responses = []
+    monkeypatch.setattr(
+        core.httpx,
+        "Client",
+        lambda **kw: real_client(**{**kw, "transport": httpx.MockTransport(
+            lambda request: responses.pop(0))}),
+    )
+
+    # The alcf_auth tool is only used for a 401 that names the expired token.
+    responses.append(httpx.Response(401, json={"detail": "secret auth detail"}))
+    with pytest.raises(IRIRequestError) as error:
+        core.dispatch("account", "list_projects", {})
+    assert error.value.status_code == 401
+    assert "token expired" in str(error.value) and "start_reauth" in str(error.value)
+    assert "secret" not in str(error.value)
+
+    # Writes are not retried automatically, so the agent is told it may retry.
+    monkeypatch.setenv("ALCF_API_TOKEN", "valid")
+    responses.append(httpx.Response(409, json={"detail": "secret conflict"}))
+    with pytest.raises(IRIRequestError) as error:
+        core.dispatch("compute", "submit_job", {"machine": "polaris", "jobspec": {}})
+    assert error.value.status_code == 409
+    assert "TRANSIENT" in str(error.value) and "secret" not in str(error.value)
+
+    # Other statuses keep the plain redacted message.
+    responses.append(httpx.Response(422, json={"detail": "secret validation"}))
+    with pytest.raises(IRIRequestError) as error:
+        core.dispatch("compute", "submit_job", {"machine": "polaris", "jobspec": {}})
+    assert str(error.value) == "IRI request failed (HTTP 422)."
+
+    # Large file reads are truncated instead of failing.
+    responses.append(httpx.Response(200, content=b"a" * 1048577))
+    result = core.dispatch("filesystem", "cat", {"machine": "eagle", "path": "/eagle/x"})
+    assert result["truncated"] is True and len(result["text"]) == 1048576
+
+
 def test_iri_authentication_refresh_never_resends_submission(monkeypatch):
     import chemgraph.tools.alcf_iri_core as core
 

@@ -247,31 +247,51 @@ def _try_refresh_token() -> bool:
         return False
 
 
-def _get(path: str, *, needs_auth: bool = True, params: dict | None = None) -> Any:
-    return IRIClient().request("GET", path, params=params, read=True, auth=needs_auth)
+def _legacy_request(method: str, path: str, *, read: bool = False, **kwargs) -> Any:
+    """Send a dispatch request through IRIClient, with agent-facing hints.
+
+    Errors stay redacted; only the hint text differs from IRIClient's, so the
+    agent reaches for alcf_auth on 401 and knows a write may be retried.
+    """
+    try:
+        return IRIClient().request(method, path, read=read, **kwargs)
+    except IRIRequestError as exc:
+        if exc.status_code == 401 or (not read and exc.status_code in _WRITE_RETRYABLE):
+            raise IRIDispatchError(exc.status_code) from None
+        raise
+
+
+def _get(path: str, *, needs_auth: bool = True, params: dict | None = None,
+         allow_truncation: bool = False) -> Any:
+    return _legacy_request("GET", path, params=params, read=True, auth=needs_auth,
+                           allow_truncation=allow_truncation)
 
 
 def _post(path: str, *, json: dict | None = None) -> Any:
-    return IRIClient().request("POST", path, body=json)
+    return _legacy_request("POST", path, body=json)
 
 
 def _post_with_query(path: str, *, params: dict | None = None) -> Any:
-    """POST with query string only (some IRI endpoints like list_jobs
-    are POST semantically but take pagination via query string)."""
-    return IRIClient().request("POST", path, params=params, read=True)
+    """Read-only POST with query string only (some IRI endpoints like
+    list_jobs are POST semantically but take pagination via query string).
+
+    Sent with read=True, so transient failures are retried. Do not use
+    this helper for POSTs that change state.
+    """
+    return _legacy_request("POST", path, params=params, read=True)
 
 
 def _delete(path: str) -> Any:
-    return IRIClient().request("DELETE", path)
+    return _legacy_request("DELETE", path)
 
 
 def _delete_with_query(path: str, *, params: dict | None = None) -> Any:
     """DELETE with query params (e.g. filesystem/rm?path=...)."""
-    return IRIClient().request("DELETE", path, params=params)
+    return _legacy_request("DELETE", path, params=params)
 
 
 def _put(path: str, *, json: dict | None = None) -> Any:
-    return IRIClient().request("PUT", path, body=json)
+    return _legacy_request("PUT", path, body=json)
 
 
 # ---------------------------------------------------------------------------
@@ -653,6 +673,7 @@ def _filesystem_actions():
              "path": ("str", True, "Absolute path.")},
             lambda machine, path, **_: _get(
                 f"/filesystem/file/{_r(machine)}", params={"path": path},
+                allow_truncation=True,
             ),
         ),
         "view": (
@@ -670,6 +691,7 @@ def _filesystem_actions():
                         "path": path, "size": size, "offset": offset,
                     }.items() if v is not None
                 },
+                allow_truncation=True,
             ),
         ),
         "head": (
@@ -718,6 +740,7 @@ def _filesystem_actions():
              "path": ("str", True, "Absolute path.")},
             lambda machine, path, **_: _get(
                 f"/filesystem/download/{_r(machine)}", params={"path": path},
+                allow_truncation=True,
             ),
         ),
         "mkdir": (
@@ -912,8 +935,9 @@ def dispatch(category: str, action: str, params: dict[str, Any]) -> Any:
                           params={"target_action": <name>}
       - <name>         -> invoke that action with the supplied params
 
-    Raises ValueError for unknown actions, RuntimeError for API errors
-    (such as IRIRequestError or IRIAuthenticationRequired).
+    Raises ValueError for unknown actions or oversized responses, and
+    RuntimeError for API errors (such as IRIRequestError or
+    IRIAuthenticationRequired).
     """
     actions = CATEGORIES[category]
     if action == "list_actions":
@@ -974,6 +998,35 @@ class IRIRequestError(RuntimeError):
         if status_code in (401, 403):
             message += f" {_REAUTH_HINT}, and verify resource access."
         super().__init__(message)
+
+
+# Write statuses where the request was likely not applied, or may be retried.
+_WRITE_RETRYABLE = (409,) + _TRANSIENT
+
+
+class IRIDispatchError(IRIRequestError):
+    """Redacted error for the agent-facing dispatch tools.
+
+    Keeps the status code, and replaces IRIClient's terminal-login hint with
+    the in-chat alcf_auth flow those tools offer.
+    """
+
+    def __init__(self, status_code: int):
+        super().__init__(status_code)
+        if status_code == 401:
+            message = (
+                "IRI request failed (HTTP 401): token expired and silent refresh "
+                "failed. Use the alcf_auth tool: action='start_reauth' returns a "
+                "Globus URL for the user to visit, then action='complete_reauth' "
+                "with the auth code they paste back. Then retry the request."
+            )
+        else:
+            message = (
+                f"IRI request failed (HTTP {status_code}). [TRANSIENT] The facility "
+                "is busy or the resource is in use; check whether the change took "
+                "effect, then retry in a few seconds if it did not."
+            )
+        self.args = (message,)
 
 
 class IRIAuthenticationRequired(RuntimeError):
