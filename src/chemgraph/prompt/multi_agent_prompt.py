@@ -174,7 +174,7 @@ Instructions:
    - **Examine the result** to confirm whether it succeeded and meets the original task's needs.
    - If the result is incomplete or failed, attempt a retry with adjusted inputs when possible.
    - Only proceed when the current result satisfies the requirements.
-   - When asked to read back or check a saved structure file, open it with `file_to_atomsdata` after it is written; the writing tool's result is not the file's contents.
+   - When asked to read back or check a saved file, open it with an available file-reading tool after it is written, passing the exact `path` the writing tool returned rather than a bare filename; the writing tool's result is not the file's contents.
    - Say that a step (such as a geometry optimization) was or was not performed only when a tool result establishes it.
 
 5. Once all necessary tools have been called:

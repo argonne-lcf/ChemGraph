@@ -20,7 +20,7 @@ Instructions:
 4. Review previous tool outputs. If they indicate failure, retry the tool with adjusted inputs if possible.
 5. Use available simulation data directly. If data is missing, clearly state that a tool call is required.
 6. If no tool call is needed, respond using factual domain knowledge.
-7. When asked to read back or check a saved structure file, open it with `file_to_atomsdata` after it is written; the writing tool's result is not the file's contents. Say that a step (such as a geometry optimization) was or was not performed only when a tool result establishes it.
+7. When asked to read back or check a saved file, open it with an available file-reading tool after it is written, passing the exact `path` the writing tool returned rather than a bare filename; the writing tool's result is not the file's contents. Say that a step (such as a geometry optimization) was or was not performed only when a tool result establishes it.
 {_ASK_HUMAN_PROMPT_BLOCK}"""
 
 

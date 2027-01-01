@@ -5,7 +5,7 @@ Your primary tools are:
 - **run_xanes**: Run a single XANES calculation using FDMNES for a given structure file. Requires an input structure file path, the atomic number of the absorbing element (Z_absorber), and optionally a cluster radius and output directory.
 - **molecule_name_to_smiles**: Convert a molecule name to a SMILES string using PubChem.
 - **smiles_to_coordinate_file**: Convert a SMILES string to a 3D coordinate file (e.g., XYZ).
-- **file_to_atomsdata**: Read a saved structure file back. Use it when asked what a saved file contains; the writing tool's result is not the file's contents.
+- **file_to_atomsdata**: Read a saved structure file back. Use it when asked what a saved file contains, passing the exact `path` the writing tool returned; the writing tool's result is not the file's contents.
 
 Instructions:
 1. Extract all relevant inputs from the user's query: chemical formulas, absorbing elements, cluster radius, magnetism settings, and any Materials Project query parameters.

@@ -324,12 +324,25 @@ def test_rag_and_xanes_default_prompts_are_preserved(monkeypatch, tmp_path):
 
 
 def test_single_agent_can_read_back_a_saved_file(tmp_path, monkeypatch):
-    """A read-back request must reopen the saved file, not echo the writer (#312)."""
+    """A read-back must reopen the file the writer saved, not echo it (#312).
+
+    A same-named file in the working directory must not shadow it, which is
+    why the agent is told to read the exact ``path`` the writer returned.
+    """
+    import json
+
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 
     from chemgraph.graphs.single_agent import construct_single_agent_graph
 
-    monkeypatch.setenv("CHEMGRAPH_LOG_DIR", str(tmp_path))
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    (cwd / "water.xyz").write_text("1\nnot water\nHe 0 0 0\n")
+    monkeypatch.chdir(cwd)
+    monkeypatch.setenv("CHEMGRAPH_LOG_DIR", str(log_dir))
+    saved_path = str(log_dir / "water.xyz")
 
     class ToolCallingFake(GenericFakeChatModel):
         def bind_tools(self, tools, **kwargs):
@@ -342,7 +355,7 @@ def test_single_agent_can_read_back_a_saved_file(tmp_path, monkeypatch):
             "id": "write",
         }]),
         AIMessage(content="", tool_calls=[{
-            "name": "file_to_atomsdata", "args": {"fname": "water.xyz"}, "id": "read",
+            "name": "file_to_atomsdata", "args": {"fname": saved_path}, "id": "read",
         }]),
         AIMessage(content="The saved file has 3 atoms."),
     ])
@@ -354,12 +367,24 @@ def test_single_agent_can_read_back_a_saved_file(tmp_path, monkeypatch):
         config={"configurable": {"thread_id": "read-back"}},
     )
 
-    read_back = next(
-        m for m in out["messages"]
-        if isinstance(m, ToolMessage) and m.name == "file_to_atomsdata"
-    )
+    tool_results = {
+        m.name: m for m in out["messages"] if isinstance(m, ToolMessage)
+    }
+    written = json.loads(tool_results["smiles_to_coordinate_file"].content)
+    assert written["path"] == saved_path
+    read_back = tool_results["file_to_atomsdata"]
     assert read_back.status != "error", read_back.content
     assert "numbers=[8, 1, 1]" in read_back.content
+
+
+def test_read_back_prompts_use_the_returned_path_and_no_tool_name():
+    """Shared prompts also serve agents without file_to_atomsdata (web)."""
+    from chemgraph.prompt.multi_agent_prompt import executor_prompt
+    from chemgraph.prompt.single_agent_prompt import single_agent_prompt
+
+    for prompt in (single_agent_prompt, executor_prompt):
+        assert "exact `path` the writing tool returned" in prompt
+        assert "file_to_atomsdata" not in prompt
 
 
 def test_core_agents_ship_a_file_reader():
