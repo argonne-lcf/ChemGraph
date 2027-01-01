@@ -8,6 +8,7 @@ from chemgraph.tools.ase_tools import (
 )
 from chemgraph.tools.cheminformatics_tools import (
     smiles_to_atomsdata,
+    smiles_to_coordinate_file,
     molecule_name_to_smiles,
 )
 from chemgraph.schemas.atomsdata import AtomsData
@@ -110,6 +111,15 @@ def test_smiles_to_3d_raises_when_uff_fails(monkeypatch, status):
     )
     with pytest.raises(ValueError, match="Failed to optimize"):
         cheminformatics_core.smiles_to_3d("O")
+
+
+def test_smiles_to_coordinate_file_reports_uff_optimization(tmp_path):
+    """The agent can only report the UFF step if the tool mentions it (#312)."""
+    result = smiles_to_coordinate_file.invoke(
+        {"smiles": "O", "output_file": str(tmp_path / "water.xyz")}
+    )
+    assert "UFF" in result["geometry"]
+    assert "UFF" in smiles_to_coordinate_file.description
 
 
 @pytest.fixture

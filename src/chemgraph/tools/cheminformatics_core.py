@@ -157,7 +157,9 @@ def smiles_to_coordinate_file_core(
     -------
     dict
         ``{"ok": True, "artifact": "coordinate_file", "path": ...,
-        "smiles": ..., "natoms": ...}``
+        "smiles": ..., "natoms": ..., "geometry": ...}``.  ``natoms`` counts
+        the generated structure, not the saved file; ``geometry`` says how the
+        coordinates were produced.
 
     Raises
     ------
@@ -183,6 +185,7 @@ def smiles_to_coordinate_file_core(
         "path": os.path.abspath(final_output_file),
         "smiles": smiles,
         "natoms": len(numbers),
+        "geometry": "RDKit 3D embedding, then UFF force-field optimization",
     }
 
 

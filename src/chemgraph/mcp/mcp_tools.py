@@ -66,7 +66,10 @@ async def molecule_name_to_smiles(
 
 @mcp.tool(
     name="smiles_to_coordinate_file",
-    description="Convert a SMILES string to a coordinate file",
+    description=(
+        "Convert a SMILES string to a coordinate file, using RDKit 3D embedding "
+        "followed by a UFF force-field optimization."
+    ),
 )
 async def smiles_to_coordinate_file(
     smiles: str,
