@@ -9,7 +9,6 @@ from langchain_core.tools import tool
 from chemgraph.graphs.multi_agent import (
     _detect_executor_failure,
     construct_executor_subgraph,
-    format_executor_output,
 )
 
 
@@ -24,6 +23,19 @@ def _tool_round(calls):
 def test_error_followed_by_successful_retry_is_not_a_failure():
     messages = [
         HumanMessage(content="Get the SMILES of water."),
+        _tool_round([_call("molecule_name_to_smiles", {"name": "water"}, "c1")]),
+        ToolMessage(content="Error: PubChem timed out", name="molecule_name_to_smiles",
+                    tool_call_id="c1", status="error"),
+        _tool_round([_call("molecule_name_to_smiles", {"name": "water"}, "c2")]),
+        ToolMessage(content="O", name="molecule_name_to_smiles", tool_call_id="c2"),
+        AIMessage(content="The SMILES for water is O."),
+    ]
+    assert _detect_executor_failure(messages) == (False, None)
+
+
+def test_success_with_different_arguments_does_not_hide_error():
+    messages = [
+        HumanMessage(content="Get the SMILES of water."),
         _tool_round([_call("molecule_name_to_smiles", {"name": "watr"}, "c1")]),
         ToolMessage(content="Error: not found", name="molecule_name_to_smiles",
                     tool_call_id="c1", status="error"),
@@ -31,7 +43,57 @@ def test_error_followed_by_successful_retry_is_not_a_failure():
         ToolMessage(content="O", name="molecule_name_to_smiles", tool_call_id="c2"),
         AIMessage(content="The SMILES for water is O."),
     ]
+    assert _detect_executor_failure(messages) == (True, "Error: not found")
+
+
+def _run_ase_call(structure, call_id):
+    return _call("run_ase", {"params": {"input_structure_file": structure,
+                                        "driver": "opt"}}, call_id)
+
+
+def test_retry_clears_only_the_failure_it_resolves():
+    messages = [
+        HumanMessage(content="Optimize water and CO2."),
+        _tool_round([_run_ase_call("water.xyz", "c1"), _run_ase_call("co2.xyz", "c2")]),
+        ToolMessage(content="Error: water failed", name="run_ase",
+                    tool_call_id="c1", status="error"),
+        ToolMessage(content="Error: CO2 failed", name="run_ase",
+                    tool_call_id="c2", status="error"),
+        _tool_round([_run_ase_call("water.xyz", "c3")]),
+        ToolMessage(content="done", name="run_ase", tool_call_id="c3"),
+        AIMessage(content="Water optimized."),
+    ]
+    is_failed, summary = _detect_executor_failure(messages)
+    assert is_failed
+    assert summary == "Error: CO2 failed"
+
+
+def test_retrying_every_failure_clears_them_all():
+    messages = [
+        HumanMessage(content="Optimize water and CO2."),
+        _tool_round([_run_ase_call("water.xyz", "c1"), _run_ase_call("co2.xyz", "c2")]),
+        ToolMessage(content="Error: water failed", name="run_ase",
+                    tool_call_id="c1", status="error"),
+        ToolMessage(content="Error: CO2 failed", name="run_ase",
+                    tool_call_id="c2", status="error"),
+        _tool_round([_run_ase_call("water.xyz", "c3"), _run_ase_call("co2.xyz", "c4")]),
+        ToolMessage(content="done", name="run_ase", tool_call_id="c3"),
+        ToolMessage(content="done", name="run_ase", tool_call_id="c4"),
+        AIMessage(content="Both optimized."),
+    ]
     assert _detect_executor_failure(messages) == (False, None)
+
+
+def test_error_without_a_matching_tool_call_is_kept():
+    messages = [
+        HumanMessage(content="Optimize water."),
+        ToolMessage(content="Error: bad input", name="run_ase",
+                    tool_call_id="unknown", status="error"),
+        _tool_round([_run_ase_call("water.xyz", "c2")]),
+        ToolMessage(content="done", name="run_ase", tool_call_id="c2"),
+        AIMessage(content="Done."),
+    ]
+    assert _detect_executor_failure(messages) == (True, "Error: bad input")
 
 
 def test_unretried_error_is_a_failure():
@@ -73,11 +135,15 @@ def test_success_from_other_tool_does_not_hide_error():
     assert _detect_executor_failure(messages) == (True, "Error: bad input")
 
 
+_lookups = []
+
+
 @tool
 def molecule_name_to_smiles(name: str) -> str:
     """Return the SMILES for a molecule name."""
-    if name != "water":
-        raise ValueError(f"No PubChem compound found for name: {name!r}")
+    _lookups.append(name)
+    if len(_lookups) == 1:
+        raise ValueError("PubChem request timed out")
     return "O"
 
 
@@ -87,21 +153,21 @@ class _FakeToolLLM(FakeMessagesListChatModel):
 
 
 def test_executor_subgraph_reports_result_after_recovered_tool_error():
+    _lookups.clear()
     llm = _FakeToolLLM(responses=[
-        _tool_round([_call("molecule_name_to_smiles", {"name": "watr"}, "c1")]),
+        _tool_round([_call("molecule_name_to_smiles", {"name": "water"}, "c1")]),
         _tool_round([_call("molecule_name_to_smiles", {"name": "water"}, "c2")]),
         AIMessage(content="The SMILES for water is O."),
     ])
     graph = construct_executor_subgraph(llm, [molecule_name_to_smiles], "system")
-    state = asyncio.run(graph.ainvoke({
+    output = asyncio.run(graph.ainvoke({
         "executor_id": "worker_1",
         "task_index": 1,
         "retry_count": 0,
         "messages": ["Get the SMILES of water."],
     }))
 
-    output = format_executor_output(state)
-
+    assert _lookups == ["water", "water"]
     assert output["failed_tasks"] == []
     assert output["executor_results"] == [
         "[worker_1] Result (task_index=1): The SMILES for water is O."
