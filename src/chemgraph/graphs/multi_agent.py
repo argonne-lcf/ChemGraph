@@ -834,7 +834,11 @@ def construct_multi_agent_graph(
         A compiled LangGraph state graph.
     """
     if executor_tools is None:
-        from chemgraph.tools.ase_tools import run_ase, extract_output_json
+        from chemgraph.tools.ase_tools import (
+            extract_output_json,
+            file_to_atomsdata,
+            run_ase,
+        )
         from chemgraph.tools.cheminformatics_tools import (
             molecule_name_to_smiles,
             smiles_to_coordinate_file,
@@ -844,6 +848,7 @@ def construct_multi_agent_graph(
         executor_tools = [
             molecule_name_to_smiles,
             smiles_to_coordinate_file,
+            file_to_atomsdata,
             run_ase,
             extract_output_json,
             calculator,

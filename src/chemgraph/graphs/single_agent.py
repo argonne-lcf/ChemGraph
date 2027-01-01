@@ -8,6 +8,7 @@ from chemgraph.graphs.tool_review import reviewed_tool_node
 from chemgraph.tools.ase_tools import (
     run_ase,
     extract_output_json,
+    file_to_atomsdata,
 )
 from chemgraph.tools.cheminformatics_tools import (
     molecule_name_to_smiles,
@@ -309,6 +310,7 @@ def ChemGraphAgent(
     if tools is None:
         tools = [
             smiles_to_coordinate_file,
+            file_to_atomsdata,
             run_ase,
             molecule_name_to_smiles,
             extract_output_json,
@@ -509,6 +511,7 @@ def construct_single_agent_graph(
         if tools is None:
             tools = [
                 smiles_to_coordinate_file,
+                file_to_atomsdata,
                 molecule_name_to_smiles,
                 run_ase,
                 extract_output_json,

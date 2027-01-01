@@ -46,6 +46,9 @@ def molecule_name_to_smiles(name: str, include_stereochemistry: bool = False) ->
 def smiles_to_atomsdata(smiles: str, randomSeed: int = 2025) -> AtomsData:
     """Convert a SMILES string to AtomsData format.
 
+    Coordinates come from RDKit 3D embedding followed by a UFF force-field
+    optimization.
+
     Parameters
     ----------
     smiles : str
@@ -72,7 +75,8 @@ def smiles_to_coordinate_file(
 
     Coordinates come from RDKit 3D embedding followed by a UFF force-field
     optimization. The result describes the generated structure; to report what
-    the saved file contains, read the file back with a file-reading tool.
+    the saved file contains, read the file back with a file-reading tool,
+    passing the exact ``path`` returned here rather than a bare filename.
 
     Parameters
     ----------
