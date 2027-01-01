@@ -544,12 +544,32 @@ _ERROR_MARKERS = [
 ]
 
 
+def _tool_call_key(call: dict) -> tuple[str, str] | None:
+    """Identify a tool call by its tool name and normalized arguments.
+
+    Returns ``None`` when the call cannot be identified, so callers can treat
+    it as ambiguous.
+    """
+    name = call.get("name")
+    args = call.get("args")
+    if not name or not isinstance(args, dict):
+        return None
+    try:
+        normalized = json.dumps(args, sort_keys=True)
+    except (TypeError, ValueError):
+        return None
+    return name, normalized
+
+
 def _detect_executor_failure(messages: list) -> tuple[bool, str | None]:
     """Scan executor message history for signs of failure.
 
     Checks for:
     1. ``ToolMessage`` objects with ``status == "error"``
-       (produced by ``ToolNode(handle_tool_errors=True)``).
+       (produced by ``ToolNode(handle_tool_errors=True)``) that were not
+       resolved by a later successful retry. A retry resolves an error only
+       when it calls the same tool with the same arguments in a later round;
+       errors whose call cannot be identified are always kept.
     2. Error markers in the final assistant message content.
 
     Returns ``(is_failed, error_summary)``.
@@ -564,12 +584,34 @@ def _detect_executor_failure(messages: list) -> tuple[bool, str | None]:
     tuple[bool, str | None]
         Failure flag and optional error summary.
     """
-    # Collect all tool-level errors
-    tool_errors = []
+    # Collect tool-level errors the executor did not recover from. An error
+    # is resolved only by a successful call in a later tool round (a later AI
+    # tool-call message) to the same tool with the same arguments. Errors whose
+    # tool name or arguments cannot be recovered are kept as failures.
+    call_keys: dict[str, tuple[str, str]] = {}
+    errors: list[tuple[int, ToolMessage, tuple[str, str] | None]] = []
+    last_success_round: dict[tuple[str, str], int] = {}
+    tool_round = 0
     for m in messages:
-        if isinstance(m, ToolMessage):
+        if isinstance(m, AIMessage) and getattr(m, "tool_calls", None):
+            tool_round += 1
+            for call in m.tool_calls:
+                key = _tool_call_key(call)
+                if key is not None and call.get("id"):
+                    call_keys[call["id"]] = key
+        elif isinstance(m, ToolMessage):
+            key = call_keys.get(m.tool_call_id)
+            if key is not None and m.name and m.name != key[0]:
+                key = None
             if getattr(m, "status", None) == "error":
-                tool_errors.append(m.content)
+                errors.append((tool_round, m, key))
+            elif key is not None:
+                last_success_round[key] = tool_round
+    tool_errors = [
+        m.content
+        for error_round, m, key in errors
+        if key is None or last_success_round.get(key, -1) <= error_round
+    ]
 
     if tool_errors:
         return True, "; ".join(tool_errors)
