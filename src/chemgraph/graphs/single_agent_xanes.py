@@ -8,7 +8,7 @@ from chemgraph.tools.cheminformatics_tools import (
     molecule_name_to_smiles,
     smiles_to_coordinate_file,
 )
-from chemgraph.tools.ase_tools import run_ase
+from chemgraph.tools.ase_tools import file_to_atomsdata, run_ase
 from chemgraph.tools.xanes_tools import (
     run_xanes, 
     fetch_xanes_data, 
@@ -126,6 +126,7 @@ def XANESAgent(state: State, llm: ChatOpenAI, system_prompt: str, tools=None):
         tools = [
             molecule_name_to_smiles,
             smiles_to_coordinate_file,
+            file_to_atomsdata,
             run_ase,
             run_xanes,
             fetch_xanes_data,
@@ -217,6 +218,7 @@ def construct_single_agent_xanes_graph(
             tools = [
                 molecule_name_to_smiles,
                 smiles_to_coordinate_file,
+                file_to_atomsdata,
                 run_ase,
                 run_xanes,
                 fetch_xanes_data,

@@ -174,6 +174,8 @@ Instructions:
    - **Examine the result** to confirm whether it succeeded and meets the original task's needs.
    - If the result is incomplete or failed, attempt a retry with adjusted inputs when possible.
    - Only proceed when the current result satisfies the requirements.
+   - When asked to read back or check a saved structure file, open it with `file_to_atomsdata` after it is written; the writing tool's result is not the file's contents.
+   - Say that a step (such as a geometry optimization) was or was not performed only when a tool result establishes it.
 
 5. Once all necessary tools have been called:
    - **Summarize the results accurately**, based only on tool outputs.

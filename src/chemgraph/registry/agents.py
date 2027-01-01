@@ -38,6 +38,7 @@ class AgentSpec:
 
 _CORE_TOOLS = (
     "smiles_to_coordinate_file",
+    "file_to_atomsdata",
     "molecule_name_to_smiles",
     "run_ase",
     "extract_output_json",
@@ -135,6 +136,7 @@ BUILTIN_AGENT_SPECS: tuple[AgentSpec, ...] = (
         default_tool_names=(
             "molecule_name_to_smiles",
             "smiles_to_coordinate_file",
+            "file_to_atomsdata",
             "run_ase",
             "run_xanes",
             "fetch_xanes_data",

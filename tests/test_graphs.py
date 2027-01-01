@@ -321,3 +321,51 @@ def test_rag_and_xanes_default_prompts_are_preserved(monkeypatch, tmp_path):
 
     assert llm_agent.rag_agent_prompt in captured
     assert llm_agent.default_xanes_single_agent_prompt in captured
+
+
+def test_single_agent_can_read_back_a_saved_file(tmp_path, monkeypatch):
+    """A read-back request must reopen the saved file, not echo the writer (#312)."""
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+
+    from chemgraph.graphs.single_agent import construct_single_agent_graph
+
+    monkeypatch.setenv("CHEMGRAPH_LOG_DIR", str(tmp_path))
+
+    class ToolCallingFake(GenericFakeChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    replies = iter([
+        AIMessage(content="", tool_calls=[{
+            "name": "smiles_to_coordinate_file",
+            "args": {"smiles": "O", "output_file": "water.xyz"},
+            "id": "write",
+        }]),
+        AIMessage(content="", tool_calls=[{
+            "name": "file_to_atomsdata", "args": {"fname": "water.xyz"}, "id": "read",
+        }]),
+        AIMessage(content="The saved file has 3 atoms."),
+    ])
+    graph = construct_single_agent_graph(
+        ToolCallingFake(messages=replies), human_supervised=False
+    )
+    out = graph.invoke(
+        {"messages": [HumanMessage("Write water.xyz and read it back.")]},
+        config={"configurable": {"thread_id": "read-back"}},
+    )
+
+    read_back = next(
+        m for m in out["messages"]
+        if isinstance(m, ToolMessage) and m.name == "file_to_atomsdata"
+    )
+    assert read_back.status != "error", read_back.content
+    assert "numbers=[8, 1, 1]" in read_back.content
+
+
+def test_core_agents_ship_a_file_reader():
+    from chemgraph.registry.agents import BUILTIN_AGENT_SPECS
+
+    specs = {spec.name: spec for spec in BUILTIN_AGENT_SPECS}
+    for name in ("single_agent", "multi_agent", "single_agent_xanes"):
+        assert "smiles_to_coordinate_file" in specs[name].default_tool_names
+        assert "file_to_atomsdata" in specs[name].default_tool_names

@@ -46,6 +46,9 @@ def molecule_name_to_smiles(name: str, include_stereochemistry: bool = False) ->
 def smiles_to_atomsdata(smiles: str, randomSeed: int = 2025) -> AtomsData:
     """Convert a SMILES string to AtomsData format.
 
+    Coordinates come from RDKit 3D embedding followed by a UFF force-field
+    optimization.
+
     Parameters
     ----------
     smiles : str
