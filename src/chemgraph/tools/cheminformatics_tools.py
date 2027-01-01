@@ -72,7 +72,7 @@ def smiles_to_coordinate_file(
 
     Coordinates come from RDKit 3D embedding followed by a UFF force-field
     optimization. The result describes the generated structure; to report what
-    the saved file contains, read it back with ``file_to_atomsdata``.
+    the saved file contains, read the file back with a file-reading tool.
 
     Parameters
     ----------
