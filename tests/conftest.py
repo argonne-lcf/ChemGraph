@@ -1,3 +1,4 @@
+import sys
 import pytest
 import warnings
 import logging
@@ -116,3 +117,15 @@ def cli_file_path(workspace, name):
     if os.name == "nt":
         return f"/workspace/{name}"
     return f"{Path(workspace).resolve().as_posix()}/{name}"
+
+
+@pytest.fixture(autouse=True)
+def restore_main_module():
+    """Undo Streamlit's AppTest, which leaves its script as ``__main__``.
+
+    Spawned processes import that module, so web workers started by later
+    tests would run the script and stop.
+    """
+    main = sys.modules["__main__"]
+    yield
+    sys.modules["__main__"] = main

@@ -8,6 +8,7 @@ from chemgraph.tools.ase_tools import (
 )
 from chemgraph.tools.cheminformatics_tools import (
     smiles_to_atomsdata,
+    smiles_to_coordinate_file,
     molecule_name_to_smiles,
 )
 from chemgraph.schemas.atomsdata import AtomsData
@@ -79,6 +80,46 @@ def test_smiles_to_atomsdata():
     # Test with invalid SMILES
     with pytest.raises(ValueError):
         smiles_to_atomsdata.invoke({"smiles": "invalid_smiles"})
+
+
+def test_smiles_to_atomsdata_slow_uff_convergence():
+    # Cholesterol needs more than RDKit's default 200 UFF iterations.
+    cholesterol = "CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C"
+    atomsdata = smiles_to_atomsdata.invoke({"smiles": cholesterol})
+    assert len(atomsdata.numbers) == 74
+
+
+def test_smiles_to_3d_retries_unconverged_uff(monkeypatch):
+    from rdkit.Chem import AllChem
+    from chemgraph.tools import cheminformatics_core
+
+    statuses = iter([1, 1, 0])
+    monkeypatch.setattr(
+        AllChem, "UFFOptimizeMolecule", lambda mol, **kwargs: next(statuses)
+    )
+    numbers, _ = cheminformatics_core.smiles_to_3d("O")
+    assert numbers == [8, 1, 1]
+
+
+@pytest.mark.parametrize("status", [-1, 1])
+def test_smiles_to_3d_raises_when_uff_fails(monkeypatch, status):
+    from rdkit.Chem import AllChem
+    from chemgraph.tools import cheminformatics_core
+
+    monkeypatch.setattr(
+        AllChem, "UFFOptimizeMolecule", lambda mol, **kwargs: status
+    )
+    with pytest.raises(ValueError, match="Failed to optimize"):
+        cheminformatics_core.smiles_to_3d("O")
+
+
+def test_smiles_to_coordinate_file_reports_uff_optimization(tmp_path):
+    """The agent can only report the UFF step if the tool mentions it (#312)."""
+    result = smiles_to_coordinate_file.invoke(
+        {"smiles": "O", "output_file": str(tmp_path / "water.xyz")}
+    )
+    assert "UFF" in result["geometry"]
+    assert "UFF" in smiles_to_coordinate_file.description
 
 
 @pytest.fixture

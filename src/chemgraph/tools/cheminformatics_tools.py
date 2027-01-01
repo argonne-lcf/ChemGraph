@@ -70,6 +70,10 @@ def smiles_to_coordinate_file(
 ) -> str:
     """Convert a SMILES string to a coordinate file.
 
+    Coordinates come from RDKit 3D embedding followed by a UFF force-field
+    optimization. The result describes the generated structure; to report what
+    the saved file contains, read the file back with a file-reading tool.
+
     Parameters
     ----------
     smiles : str
