@@ -33,7 +33,7 @@ def test_error_followed_by_successful_retry_is_not_a_failure():
     assert _detect_executor_failure(messages) == (False, None)
 
 
-def test_success_with_different_arguments_does_not_hide_error():
+def test_retry_with_corrected_arguments_is_not_a_failure():
     messages = [
         HumanMessage(content="Get the SMILES of water."),
         _tool_round([_call("molecule_name_to_smiles", {"name": "watr"}, "c1")]),
@@ -43,7 +43,7 @@ def test_success_with_different_arguments_does_not_hide_error():
         ToolMessage(content="O", name="molecule_name_to_smiles", tool_call_id="c2"),
         AIMessage(content="The SMILES for water is O."),
     ]
-    assert _detect_executor_failure(messages) == (True, "Error: not found")
+    assert _detect_executor_failure(messages) == (False, None)
 
 
 def _run_ase_call(structure, call_id):
@@ -66,6 +66,36 @@ def test_retry_clears_only_the_failure_it_resolves():
     is_failed, summary = _detect_executor_failure(messages)
     assert is_failed
     assert summary == "Error: CO2 failed"
+
+
+def test_identical_retry_is_paired_before_earlier_errors():
+    messages = [
+        HumanMessage(content="Optimize water and CO2."),
+        _tool_round([_run_ase_call("water.xyz", "c1"), _run_ase_call("co2.xyz", "c2")]),
+        ToolMessage(content="Error: water failed", name="run_ase",
+                    tool_call_id="c1", status="error"),
+        ToolMessage(content="Error: CO2 failed", name="run_ase",
+                    tool_call_id="c2", status="error"),
+        _tool_round([_run_ase_call("co2.xyz", "c3")]),
+        ToolMessage(content="done", name="run_ase", tool_call_id="c3"),
+        AIMessage(content="CO2 optimized."),
+    ]
+    assert _detect_executor_failure(messages) == (True, "Error: water failed")
+
+
+def test_one_corrected_retry_resolves_only_one_error():
+    messages = [
+        HumanMessage(content="Optimize water and CO2."),
+        _tool_round([_run_ase_call("watr.xyz", "c1"), _run_ase_call("co2.xyz", "c2")]),
+        ToolMessage(content="Error: watr.xyz not found", name="run_ase",
+                    tool_call_id="c1", status="error"),
+        ToolMessage(content="Error: CO2 failed", name="run_ase",
+                    tool_call_id="c2", status="error"),
+        _tool_round([_run_ase_call("water.xyz", "c3")]),
+        ToolMessage(content="done", name="run_ase", tool_call_id="c3"),
+        AIMessage(content="Water optimized."),
+    ]
+    assert _detect_executor_failure(messages) == (True, "Error: CO2 failed")
 
 
 def test_retrying_every_failure_clears_them_all():
@@ -142,8 +172,8 @@ _lookups = []
 def molecule_name_to_smiles(name: str) -> str:
     """Return the SMILES for a molecule name."""
     _lookups.append(name)
-    if len(_lookups) == 1:
-        raise ValueError("PubChem request timed out")
+    if name != "water":
+        raise ValueError(f"No PubChem compound found for name: {name!r}")
     return "O"
 
 
@@ -155,7 +185,7 @@ class _FakeToolLLM(FakeMessagesListChatModel):
 def test_executor_subgraph_reports_result_after_recovered_tool_error():
     _lookups.clear()
     llm = _FakeToolLLM(responses=[
-        _tool_round([_call("molecule_name_to_smiles", {"name": "water"}, "c1")]),
+        _tool_round([_call("molecule_name_to_smiles", {"name": "watr"}, "c1")]),
         _tool_round([_call("molecule_name_to_smiles", {"name": "water"}, "c2")]),
         AIMessage(content="The SMILES for water is O."),
     ])
@@ -167,7 +197,7 @@ def test_executor_subgraph_reports_result_after_recovered_tool_error():
         "messages": ["Get the SMILES of water."],
     }))
 
-    assert _lookups == ["water", "water"]
+    assert _lookups == ["watr", "water"]
     assert output["failed_tasks"] == []
     assert output["executor_results"] == [
         "[worker_1] Result (task_index=1): The SMILES for water is O."
