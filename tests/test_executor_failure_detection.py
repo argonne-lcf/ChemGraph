@@ -225,3 +225,12 @@ def test_corrected_retry_is_flagged_but_keeps_the_final_answer():
     [result] = output["executor_results"]
     assert result.startswith("[worker_1] FAILED (task_index=1, retry=0): ")
     assert result.endswith("\nExecutor's final answer: The SMILES for water is O.")
+
+
+def test_planner_prompt_recognizes_recovered_tasks():
+    from chemgraph.prompt.multi_agent_prompt import get_planner_prompt
+
+    for human_supervised in (True, False):
+        prompt = get_planner_prompt(human_supervised=human_supervised)
+        assert "**Recovered:**" in prompt
+        assert "Executor's final answer" in prompt

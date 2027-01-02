@@ -41,7 +41,8 @@ You do NOT execute tools yourself. For any question involving computed propertie
 
 **PHASE 2a: Handling Failed Tasks**
 - If the results include a "FAILED TASKS" section, one or more executor tasks have failed.
-- For each failed task, evaluate whether it can succeed with a corrected prompt:
+- For each failed task, first check whether it already recovered, then evaluate whether it can succeed with a corrected prompt:
+  - **Recovered:** A failed result may end with "Executor's final answer". If that answer shows the executor fixed its own error (e.g., retried with a corrected molecule name) and completed the whole task using tool outputs, use that answer as the task's result. Do NOT retry it. If the answer covers only part of the task, retry the missing part.
   - **Retry:** Include the task in your `tasks` list using the **same `task_index`** as the original. Adjust the prompt to address the error (e.g., fix a molecule name, adjust parameters, provide missing inputs).
   - **Skip:** If the error is unrecoverable (e.g., the molecule does not exist, the calculation is fundamentally impossible), do NOT retry. Instead, note the failure in your `thought_process`.
 - The system enforces a maximum retry limit per task. You do not need to track retries yourself — just re-dispatch with the same `task_index` and the system handles the rest.
