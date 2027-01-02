@@ -212,7 +212,11 @@ def planner_agent(
             + "\n\nYou may retry failed tasks by including them in your "
             "tasks list with the same task_index. Use the error information "
             "above to adjust the prompt if needed (e.g., fix molecule names, "
-            "adjust parameters). If a task cannot succeed, set next_step "
+            "adjust parameters). A failed result may include the executor's "
+            "final answer. If that answer shows the executor recovered and "
+            "completed the whole task (e.g., after correcting a molecule "
+            "name), use it instead of retrying. If a task cannot succeed, "
+            "set next_step "
             "to FINISH and explain the failure in thought_process."
         )
 
@@ -544,12 +548,32 @@ _ERROR_MARKERS = [
 ]
 
 
+def _tool_call_key(call: dict) -> tuple[str, str] | None:
+    """Identify a tool call by its tool name and normalized arguments.
+
+    Returns ``None`` when the call cannot be identified, so callers can treat
+    it as ambiguous.
+    """
+    name = call.get("name")
+    args = call.get("args")
+    if not name or not isinstance(args, dict):
+        return None
+    try:
+        normalized = json.dumps(args, sort_keys=True)
+    except (TypeError, ValueError):
+        return None
+    return name, normalized
+
+
 def _detect_executor_failure(messages: list) -> tuple[bool, str | None]:
     """Scan executor message history for signs of failure.
 
     Checks for:
     1. ``ToolMessage`` objects with ``status == "error"``
-       (produced by ``ToolNode(handle_tool_errors=True)``).
+       (produced by ``ToolNode(handle_tool_errors=True)``) that were not
+       resolved by a later successful retry. A retry resolves an error only
+       when it calls the same tool with the same arguments in a later round;
+       errors whose call cannot be identified are always kept.
     2. Error markers in the final assistant message content.
 
     Returns ``(is_failed, error_summary)``.
@@ -564,12 +588,34 @@ def _detect_executor_failure(messages: list) -> tuple[bool, str | None]:
     tuple[bool, str | None]
         Failure flag and optional error summary.
     """
-    # Collect all tool-level errors
-    tool_errors = []
+    # Collect tool-level errors the executor did not recover from. An error
+    # is resolved only by a successful call in a later tool round (a later AI
+    # tool-call message) to the same tool with the same arguments. Errors whose
+    # tool name or arguments cannot be recovered are kept as failures.
+    call_keys: dict[str, tuple[str, str]] = {}
+    errors: list[tuple[int, ToolMessage, tuple[str, str] | None]] = []
+    last_success_round: dict[tuple[str, str], int] = {}
+    tool_round = 0
     for m in messages:
-        if isinstance(m, ToolMessage):
+        if isinstance(m, AIMessage) and getattr(m, "tool_calls", None):
+            tool_round += 1
+            for call in m.tool_calls:
+                key = _tool_call_key(call)
+                if key is not None and call.get("id"):
+                    call_keys[call["id"]] = key
+        elif isinstance(m, ToolMessage):
+            key = call_keys.get(m.tool_call_id)
+            if key is not None and m.name and m.name != key[0]:
+                key = None
             if getattr(m, "status", None) == "error":
-                tool_errors.append(m.content)
+                errors.append((tool_round, m, key))
+            elif key is not None:
+                last_success_round[key] = tool_round
+    tool_errors = [
+        m.content
+        for error_round, m, key in errors
+        if key is None or last_success_round.get(key, -1) <= error_round
+    ]
 
     if tool_errors:
         return True, "; ".join(tool_errors)
@@ -633,16 +679,24 @@ def format_executor_output(state: ExecutorState) -> dict:
             retry_count,
             error_summary,
         )
-        result["executor_results"] = [
+        # Keep the executor's own answer next to the failure. A retry with
+        # corrected arguments can't be told apart from unrelated work by the
+        # arguments alone, so the planner, which knows the task, decides
+        # whether the answer covers it or the task must be retried.
+        failed_text = (
             f"[{executor_id}] FAILED (task_index={task_index}, "
             f"retry={retry_count}): {error_summary}"
-        ]
+        )
+        if final_message and final_message != error_summary:
+            failed_text += f"\nExecutor's final answer: {final_message}"
+        result["executor_results"] = [failed_text]
         result["failed_tasks"] = [
             {
                 "task_index": task_index,
                 "executor_id": executor_id,
                 "error": error_summary,
                 "retry_count": retry_count,
+                "final_answer": final_message,
             }
         ]
     else:
